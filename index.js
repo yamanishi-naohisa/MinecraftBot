@@ -12,6 +12,7 @@ const Logger = require('./src/utils/Logger');
 const SurvivalManager = require('./src/utils/SurvivalManager');
 const TeleportManager = require('./src/utils/TeleportManager');
 const ItemCollectionManager = require('./src/utils/ItemCollectionManager');
+const UserConfirmation = require('./src/utils/UserConfirmation');
 
 class MinecraftBuildingBot {
   constructor() {
@@ -25,6 +26,7 @@ class MinecraftBuildingBot {
     this.buildingPlanner = null;
     this.inventoryManager = null;
     this.buildingExecutor = null;
+    this.userConfirmation = null;
     this.bot = null;
     this.logger = new Logger();
     // ボットの状態管理
@@ -68,8 +70,11 @@ class MinecraftBuildingBot {
       // 建築計画モジュールを初期化
       this.buildingPlanner = new BuildingPlanner(this.configManager);
       
+      // ユーザー確認機能を初期化
+      this.userConfirmation = new UserConfirmation(this.bot, this.chatHandler, this.logger);
+      
       // インベントリ管理を初期化
-      this.inventoryManager = new InventoryManager(this.bot);
+      this.inventoryManager = new InventoryManager(this.bot, this.userConfirmation, this.logger);
       
       // 建築実行モジュールを初期化
       this.buildingExecutor = new BuildingExecutor(this.bot, this.logger);
@@ -403,7 +408,7 @@ class MinecraftBuildingBot {
           this.logger.building('材料が不足しています。収集を開始します...');
           this.chatHandler.sendResponse(`材料が不足しています。収集を開始します...`);
           
-          const collected = await this.inventoryManager.collectMissingMaterials(materialCheck.missing);
+          const collected = await this.inventoryManager.collectMissingMaterials(materialCheck.missing, username);
           if (!collected) {
             this.chatHandler.sendResponse(`申し訳ありません。必要な材料を収集できませんでした。`);
             this.isIdle = true;

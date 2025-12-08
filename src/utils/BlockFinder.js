@@ -15,24 +15,54 @@ class BlockFinder {
    * @param {string|string[]} blockTypes - 検索するブロックタイプ（例: "oak_log" または ["oak_log", "birch_log"]）
    * @param {number} maxDistance - 最大検索距離（デフォルト: 32ブロック）
    * @param {number} maxCount - 最大検索数（デフォルト: 100）
+   * @param {Object} options - オプション {direction: 'forward'|'all', forwardAngle: number}
    * @returns {Array} 見つかったブロックのリスト [{position: {x, y, z}, type: string}, ...]
    */
-  findBlocks(blockTypes, maxDistance = 16, maxCount = 50) {
+  findBlocks(blockTypes, maxDistance = 16, maxCount = 50, options = {}) {
     const types = Array.isArray(blockTypes) ? blockTypes : [blockTypes];
     const foundBlocks = [];
     const botPos = this.bot.entity.position;
 
     // 検索範囲を制限（メモリ使用量を削減）
-    const searchDistance = Math.min(maxDistance, 16); // 最大16ブロックに制限
+    const searchDistance = Math.min(maxDistance, 32); // 最大32ブロック
     const heightRange = 8; // 高さ方向の検索範囲を制限
 
-    // 周辺のブロックをスキャン（距離が近い順に検索）
-    const startX = Math.floor(botPos.x - searchDistance);
-    const endX = Math.floor(botPos.x + searchDistance);
+    // 方向性のある検索（botが向いている方向のみ）
+    let startX, endX, startZ, endZ;
+    
+    if (options.direction === 'forward' && this.bot.entity) {
+      // botが向いている方向を基準に検索
+      const yaw = this.bot.entity.yaw;
+      const forwardAngle = options.forwardAngle || 60; // デフォルト60度の扇形
+      
+      // 前方方向を計算
+      const forwardX = -Math.sin(yaw);
+      const forwardZ = Math.cos(yaw);
+      
+      // 扇形の範囲を計算（メモリ効率を考慮）
+      const halfAngle = (forwardAngle * Math.PI) / 360;
+      const cosHalfAngle = Math.cos(halfAngle);
+      
+      // 検索範囲を前方に限定
+      const centerX = botPos.x + forwardX * searchDistance * 0.5;
+      const centerZ = botPos.z + forwardZ * searchDistance * 0.5;
+      const sideRange = searchDistance * Math.sin(halfAngle);
+      
+      startX = Math.floor(centerX - sideRange);
+      endX = Math.floor(centerX + sideRange);
+      startZ = Math.floor(centerZ - sideRange);
+      endZ = Math.floor(centerZ + sideRange);
+    } else {
+      // 全周検索（メモリ効率を考慮して距離を制限）
+      const limitedDistance = Math.min(searchDistance, 16);
+      startX = Math.floor(botPos.x - limitedDistance);
+      endX = Math.floor(botPos.x + limitedDistance);
+      startZ = Math.floor(botPos.z - limitedDistance);
+      endZ = Math.floor(botPos.z + limitedDistance);
+    }
+    
     const startY = Math.max(0, Math.floor(botPos.y - heightRange));
     const endY = Math.min(320, Math.floor(botPos.y + heightRange));
-    const startZ = Math.floor(botPos.z - searchDistance);
-    const endZ = Math.floor(botPos.z + searchDistance);
 
     // 距離順にソートするための一時配列
     const candidates = [];
@@ -44,10 +74,31 @@ class BlockFinder {
           const pos = new Vec3(x, y, z);
           const distance = botPos.distanceTo(pos);
           
-          // 距離が近いものから優先
-          if (distance <= searchDistance) {
-            candidates.push({ x, y, z, distance });
+          // 距離チェック
+          if (distance > searchDistance) continue;
+          
+          // 方向性チェック（前方検索の場合）
+          if (options.direction === 'forward' && this.bot.entity) {
+            const yaw = this.bot.entity.yaw;
+            const forwardX = -Math.sin(yaw);
+            const forwardZ = Math.cos(yaw);
+            const forwardAngle = options.forwardAngle || 60;
+            
+            const dx = x - botPos.x;
+            const dz = z - botPos.z;
+            const dist2D = Math.sqrt(dx * dx + dz * dz);
+            
+            if (dist2D > 0) {
+              const dot = (dx * forwardX + dz * forwardZ) / dist2D;
+              const angle = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI;
+              
+              if (angle > forwardAngle / 2) {
+                continue; // 範囲外
+              }
+            }
           }
+          
+          candidates.push({ x, y, z, distance });
         }
       }
     }
