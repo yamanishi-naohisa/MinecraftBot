@@ -87,24 +87,54 @@ class ToolManager {
   /**
    * 道具を作成
    * @param {string} toolType - 道具タイプ（'pickaxe', 'axe', 'shovel'など）
+   * @param {Object} options - オプション {inventoryManager: InventoryManager, username: string, processingMaterials: Set}
    * @returns {Promise<boolean>} 成功したかどうか
    */
-  async craftTool(toolType) {
+  async craftTool(toolType, options = {}) {
+    const { inventoryManager = null, username = null, processingMaterials = new Set() } = options;
+    const log = (msg, ...args) => {
+      if (options.logger) {
+        options.logger.info(`[道具管理] ${msg}`, ...args);
+      } else {
+        console.log(`[道具管理] ${msg}`, ...args);
+      }
+    };
+    const logError = (msg, ...args) => {
+      if (options.logger) {
+        options.logger.error(`[道具管理] ${msg}`, ...args);
+      } else {
+        console.error(`[道具管理] ${msg}`, ...args);
+      }
+    };
+
     try {
-      console.log(`[道具管理] ${toolType}を作成します...`);
+      log(`${toolType}を作成します...`);
       
       // 必要な材料を確認
       const materials = this.getToolMaterials(toolType);
       if (!materials) {
-        console.log(`[道具管理] ${toolType}の材料情報が見つかりません`);
+        logError(`${toolType}の材料情報が見つかりません`);
         return false;
       }
 
       // 材料を確認
       const hasMaterials = this.checkMaterials(materials);
       if (!hasMaterials) {
-        console.log(`[道具管理] ${toolType}を作成するための材料が不足しています`);
-        return false;
+        log(`材料が不足しています。材料を収集します...`);
+        
+        // 不足している材料を収集（再帰的）
+        const collected = await this.collectToolMaterials(materials, inventoryManager, username, processingMaterials);
+        if (!collected) {
+          logError(`${toolType}を作成するための材料を収集できませんでした`);
+          return false;
+        }
+        
+        // 再度材料を確認
+        const hasMaterialsAfter = this.checkMaterials(materials);
+        if (!hasMaterialsAfter) {
+          logError(`${toolType}を作成するための材料が不足しています`);
+          return false;
+        }
       }
 
       // クラフトテーブルが必要か確認
@@ -117,7 +147,7 @@ class ToolManager {
         const survivalManager = new SurvivalManager(this.bot);
         craftingTable = await survivalManager.findOrCreateCraftingTable();
         if (!craftingTable) {
-          console.log(`[道具管理] クラフトテーブルが見つかりません`);
+          logError(`クラフトテーブルが見つかりません`);
           return false;
         }
       }
@@ -125,13 +155,13 @@ class ToolManager {
       // 道具のレシピを取得
       const toolItemName = this.getToolItemName(toolType);
       if (!toolItemName) {
-        console.log(`[道具管理] ${toolType}のアイテム名が見つかりません`);
+        logError(`${toolType}のアイテム名が見つかりません`);
         return false;
       }
 
       const toolItem = this.bot.mcData.itemsByName[toolItemName];
       if (!toolItem) {
-        console.log(`[道具管理] ${toolItemName}のアイテムデータが見つかりません`);
+        logError(`${toolItemName}のアイテムデータが見つかりません`);
         return false;
       }
 
@@ -146,7 +176,7 @@ class ToolManager {
       }
 
       if (!recipe) {
-        console.log(`[道具管理] ${toolType}のレシピが見つかりません`);
+        logError(`${toolType}のレシピが見つかりません`);
         return false;
       }
 
@@ -159,12 +189,180 @@ class ToolManager {
         await this.bot.craft(recipe, null, 1);
       }
 
-      console.log(`[道具管理] ${toolType}を作成しました`);
+      log(`${toolType}を作成しました`);
       return true;
     } catch (error) {
-      console.error(`[道具管理] ${toolType}作成エラー:`, error.message);
+      logError(`${toolType}作成エラー:`, error.message);
       return false;
     }
+  }
+
+  /**
+   * 道具の材料を収集（再帰的）
+   * @param {Object} materials - 材料情報
+   * @param {InventoryManager} inventoryManager - インベントリ管理
+   * @param {string} username - ユーザー名
+   * @param {Set} processingMaterials - 処理中の材料（循環参照回避用）
+   * @returns {Promise<boolean>} 成功したかどうか
+   */
+  async collectToolMaterials(materials, inventoryManager, username, processingMaterials = new Set()) {
+    const log = (msg, ...args) => {
+      if (inventoryManager && inventoryManager.logger) {
+        inventoryManager.logger.info(`[道具材料] ${msg}`, ...args);
+      } else {
+        console.log(`[道具材料] ${msg}`, ...args);
+      }
+    };
+    const logError = (msg, ...args) => {
+      if (inventoryManager && inventoryManager.logger) {
+        inventoryManager.logger.error(`[道具材料] ${msg}`, ...args);
+      } else {
+        console.error(`[道具材料] ${msg}`, ...args);
+      }
+    };
+
+    if (!inventoryManager) {
+      logError('InventoryManagerが設定されていません');
+      return false;
+    }
+
+    try {
+      // 棒を確認
+      const stickCount = this.getItemCount('stick');
+      if (stickCount < materials.stick) {
+        const needed = materials.stick - stickCount;
+        log(`棒が${needed}本不足しています。棒を作成します...`);
+        
+        // 棒を作成（再帰的）
+        const stickCreated = await this.craftStick(inventoryManager, username, processingMaterials);
+        if (!stickCreated) {
+          logError('棒の作成に失敗しました');
+          return false;
+        }
+      }
+
+      // 材料を確認
+      const materialItems = this.bot.inventory.items().find(item => {
+        return item.name.includes(materials.material.name);
+      });
+      const materialCount = materialItems ? materialItems.count : 0;
+      
+      if (materialCount < materials.material.count) {
+        const needed = materials.material.count - materialCount;
+        const materialName = materials.material.name;
+        
+        // 循環参照をチェック
+        const materialKey = `${materialName}_${needed}`;
+        if (processingMaterials.has(materialKey)) {
+          logError(`${materialName}の収集が循環参照を検出しました`);
+          return false;
+        }
+        
+        processingMaterials.add(materialKey);
+        
+        try {
+          log(`${materialName}が${needed}個不足しています。収集します...`);
+          
+          // 材料を収集（再帰的）
+          const collected = await inventoryManager.collectMaterialRecursive(
+            materialName,
+            needed,
+            username,
+            processingMaterials
+          );
+          
+          if (!collected) {
+            logError(`${materialName}の収集に失敗しました`);
+            return false;
+          }
+        } finally {
+          processingMaterials.delete(materialKey);
+        }
+      }
+
+      return true;
+    } catch (error) {
+      logError(`材料収集エラー:`, error.message);
+      return false;
+    }
+  }
+
+  /**
+   * 棒を作成
+   * @param {InventoryManager} inventoryManager - インベントリ管理
+   * @param {string} username - ユーザー名
+   * @param {Set} processingMaterials - 処理中の材料
+   * @returns {Promise<boolean>} 成功したかどうか
+   */
+  async craftStick(inventoryManager, username, processingMaterials = new Set()) {
+    const log = (msg, ...args) => {
+      if (inventoryManager && inventoryManager.logger) {
+        inventoryManager.logger.info(`[棒作成] ${msg}`, ...args);
+      } else {
+        console.log(`[棒作成] ${msg}`, ...args);
+      }
+    };
+
+    try {
+      // 木の板を確認
+      const planks = this.bot.inventory.items().find(item => item.name.includes('planks'));
+      const planksCount = planks ? planks.count : 0;
+      
+      if (planksCount < 2) {
+        // 木の板が不足している場合、木を収集して作成
+        const needed = 2 - planksCount;
+        log(`木の板が不足しています。木を収集して木の板を作成します...`);
+        
+        // 木を収集（道具不要）
+        const logCollected = await inventoryManager.collectMaterialRecursive(
+          'oak_log',
+          1, // 木1個で木の板4個作成可能
+          username,
+          processingMaterials
+        );
+        
+        if (!logCollected) {
+          log('木の収集に失敗しました');
+          return false;
+        }
+        
+        // 木の板を作成
+        const logItem = this.bot.inventory.items().find(item => item.name.includes('log'));
+        if (logItem) {
+          const planksRecipe = this.bot.recipesFor(this.bot.mcData.itemsByName.oak_planks.id, null, 4)[0];
+          if (planksRecipe) {
+            await this.bot.craft(planksRecipe, null, 4);
+            log('木の板を作成しました');
+          }
+        }
+      }
+
+      // 棒を作成
+      const stickRecipe = this.bot.recipesFor(this.bot.mcData.itemsByName.stick.id, null, 1)[0];
+      if (stickRecipe) {
+        await this.bot.craft(stickRecipe, null, 1);
+        log('棒を作成しました');
+        return true;
+      }
+
+      return false;
+    } catch (error) {
+      console.error('[棒作成] エラー:', error.message);
+      return false;
+    }
+  }
+
+  /**
+   * アイテム数を取得
+   * @param {string} itemName - アイテム名
+   * @returns {number} 所持数
+   */
+  getItemCount(itemName) {
+    const items = this.bot.inventory.items();
+    const item = items.find(i => {
+      return i.name === itemName || i.name.includes(itemName) || itemName.includes(i.name);
+    });
+    return item ? item.count : 0;
   }
 
   /**

@@ -71,6 +71,225 @@ class InventoryManager {
   }
 
   /**
+   * 材料を再帰的に収集
+   * @param {string} materialName - 材料名
+   * @param {number} needed - 必要数量
+   * @param {string} username - ユーザー名
+   * @param {Set} processingMaterials - 処理中の材料（循環参照回避用）
+   * @returns {Promise<boolean>} 成功したかどうか
+   */
+  async collectMaterialRecursive(materialName, needed, username = null, processingMaterials = new Set()) {
+    const log = (msg, ...args) => {
+      if (this.logger) {
+        this.logger.info(`[材料収集] ${msg}`, ...args);
+      } else {
+        console.log(`[材料収集] ${msg}`, ...args);
+      }
+    };
+    const logError = (msg, ...args) => {
+      if (this.logger) {
+        this.logger.error(`[材料収集] ${msg}`, ...args);
+      } else {
+        console.error(`[材料収集] ${msg}`, ...args);
+      }
+    };
+
+    // 循環参照をチェック
+    const materialKey = `${materialName}_${needed}`;
+    if (processingMaterials.has(materialKey)) {
+      logError(`${materialName}の収集が循環参照を検出しました`);
+      return false;
+    }
+
+    processingMaterials.add(materialKey);
+
+    try {
+      // 既に持っているか確認
+      const currentCount = this.getItemCount(materialName);
+      if (currentCount >= needed) {
+        return true;
+      }
+
+      const stillNeeded = needed - currentCount;
+      log(`${materialName}を${stillNeeded}個収集します（現在: ${currentCount}個）`);
+
+      // 材料の種類に応じて処理を分岐
+      // 基本的な材料（道具不要）から優先
+      if (this.isBasicMaterial(materialName)) {
+        // 基本的な材料は直接収集
+        return await this.collectBasicMaterial(materialName, stillNeeded, username);
+      } else {
+        // 加工が必要な材料は作成
+        return await this.craftMaterial(materialName, stillNeeded, username, processingMaterials);
+      }
+    } finally {
+      processingMaterials.delete(materialKey);
+    }
+  }
+
+  /**
+   * 基本的な材料かどうかを判定
+   * @param {string} materialName - 材料名
+   * @returns {boolean} 基本的な材料かどうか
+   */
+  isBasicMaterial(materialName) {
+    const basicMaterials = [
+      'log', 'oak_log', 'spruce_log', 'birch_log', 'jungle_log',
+      'dirt', 'grass_block', 'sand', 'gravel', 'clay',
+      'stone', 'cobblestone', 'granite', 'diorite', 'andesite'
+    ];
+    
+    return basicMaterials.some(basic => materialName.includes(basic) || basic.includes(materialName));
+  }
+
+  /**
+   * 基本的な材料を収集
+   * @param {string} materialName - 材料名
+   * @param {number} needed - 必要数量
+   * @param {string} username - ユーザー名
+   * @returns {Promise<boolean>} 成功したかどうか
+   */
+  async collectBasicMaterial(materialName, needed, username) {
+    const log = (msg, ...args) => {
+      if (this.logger) {
+        this.logger.info(`[基本材料] ${msg}`, ...args);
+      } else {
+        console.log(`[基本材料] ${msg}`, ...args);
+      }
+    };
+
+    // ブロックタイプを取得
+    const blockTypes = this.blockFinder.getBlockTypesForItem(materialName);
+    if (blockTypes.length === 0) {
+      blockTypes.push(materialName);
+    }
+
+    // ブロックを検索（方向性のある検索、32ブロック）
+    let blocks = this.blockFinder.findBlocks(blockTypes, 32, needed * 2, {
+      direction: 'forward',
+      forwardAngle: 60
+    });
+    
+    if (blocks.length === 0) {
+      // 見つからない場合、ユーザーに確認
+      if (this.userConfirmation && username) {
+        const question = `${materialName}が近くに見つかりません。周辺を移動しながら探してもいいですか？`;
+        const shouldSearch = await this.userConfirmation.ask(username, question, 30000);
+        
+        if (shouldSearch) {
+          // 移動しながら検索
+          blocks = await this.searchWhileMoving(blockTypes, needed * 2, 32);
+        } else {
+          return false;
+        }
+      } else {
+        return false;
+      }
+    }
+
+    if (blocks.length === 0) {
+      return false;
+    }
+
+    // 必要な道具を確認
+    const requiredTool = this.toolManager.getRequiredTool(materialName);
+    if (requiredTool) {
+      const hasTool = this.toolManager.hasTool(requiredTool);
+      if (!hasTool) {
+        // 道具がない場合、ユーザーに確認
+        if (this.userConfirmation && username) {
+          const toolName = this.getToolDisplayName(requiredTool);
+          const question = `${materialName}を収集するには${toolName}が必要です。${toolName}を作成しますか？`;
+          const shouldCreate = await this.userConfirmation.ask(username, question, 30000);
+          
+          if (shouldCreate) {
+            const created = await this.toolManager.craftTool(requiredTool, {
+              inventoryManager: this,
+              username: username,
+              processingMaterials: new Set(),
+              logger: this.logger
+            });
+            if (!created) {
+              return false;
+            }
+          } else {
+            return false;
+          }
+        } else {
+          // 確認機能がない場合は自動で作成を試みる
+          const created = await this.toolManager.craftTool(requiredTool, {
+            inventoryManager: this,
+            username: username,
+            processingMaterials: new Set(),
+            logger: this.logger
+          });
+          if (!created) {
+            return false;
+          }
+        }
+        
+        // 道具を装備
+        await this.toolManager.equipTool(requiredTool);
+      } else {
+        // 道具を装備
+        await this.toolManager.equipTool(requiredTool);
+      }
+    }
+
+    // アイテムを収集
+    const collected = await this.itemCollector.collectBlocks(blocks, needed, materialName);
+    log(`${materialName}を${collected}個収集しました`);
+
+    return collected >= needed;
+  }
+
+  /**
+   * 加工が必要な材料を作成
+   * @param {string} materialName - 材料名
+   * @param {number} needed - 必要数量
+   * @param {string} username - ユーザー名
+   * @param {Set} processingMaterials - 処理中の材料
+   * @returns {Promise<boolean>} 成功したかどうか
+   */
+  async craftMaterial(materialName, needed, username, processingMaterials) {
+    const log = (msg, ...args) => {
+      if (this.logger) {
+        this.logger.info(`[材料作成] ${msg}`, ...args);
+      } else {
+        console.log(`[材料作成] ${msg}`, ...args);
+      }
+    };
+
+    // 木の板を作成
+    if (materialName.includes('planks')) {
+      const logNeeded = Math.ceil(needed / 4); // 木1個で木の板4個
+      log(`木の板を作成するために木を${logNeeded}個収集します...`);
+      
+      const logCollected = await this.collectMaterialRecursive('oak_log', logNeeded, username, processingMaterials);
+      if (!logCollected) {
+        return false;
+      }
+
+      // 木の板を作成
+      const logItem = this.bot.inventory.items().find(item => item.name.includes('log'));
+      if (logItem) {
+        const planksRecipe = this.bot.recipesFor(this.bot.mcData.itemsByName.oak_planks.id, null, 4)[0];
+        if (planksRecipe) {
+          const craftCount = Math.ceil(needed / 4);
+          for (let i = 0; i < craftCount; i++) {
+            await this.bot.craft(planksRecipe, null, 4);
+          }
+          log(`木の板を${needed}個作成しました`);
+          return true;
+        }
+      }
+    }
+
+    // その他の材料は直接収集を試みる
+    return await this.collectBasicMaterial(materialName, needed, username);
+  }
+
+  /**
    * 不足している材料を収集
    * @param {Array} missingMaterials - 不足している材料 [{blockType: string, needed: number}, ...]
    * @param {string} username - ユーザー名（確認用）
@@ -93,91 +312,19 @@ class InventoryManager {
     };
 
     try {
+      const processingMaterials = new Set();
+      
       for (const material of missingMaterials) {
         const needed = material.needed;
         const blockType = material.blockType;
 
         log(`${blockType}を${needed}個収集します...`);
 
-        // 必要な道具を確認
-        const requiredTool = this.toolManager.getRequiredTool(blockType);
-        if (requiredTool) {
-          const hasTool = this.toolManager.hasTool(requiredTool);
-          if (!hasTool) {
-            // 道具がない場合、ユーザーに確認
-            if (this.userConfirmation && username) {
-              const toolName = this.getToolDisplayName(requiredTool);
-              const question = `${blockType}を収集するには${toolName}が必要です。${toolName}を作成しますか？`;
-              const shouldCreate = await this.userConfirmation.ask(username, question, 30000);
-              
-              if (shouldCreate) {
-                const created = await this.toolManager.craftTool(requiredTool);
-                if (!created) {
-                  logError(`${toolName}の作成に失敗しました`);
-                  return false;
-                }
-                log(`${toolName}を作成しました`);
-              } else {
-                logError(`${toolName}がないため、${blockType}の収集をスキップします`);
-                return false;
-              }
-            } else {
-              // 確認機能がない場合は自動で作成を試みる
-              const created = await this.toolManager.craftTool(requiredTool);
-              if (!created) {
-                logError(`道具の作成に失敗しました`);
-                return false;
-              }
-            }
-          }
-          
-          // 道具を装備
-          await this.toolManager.equipTool(requiredTool);
-        }
-
-        // ブロックタイプを取得
-        const blockTypes = this.blockFinder.getBlockTypesForItem(blockType);
-        if (blockTypes.length === 0) {
-          logError(`${blockType}のブロックタイプが見つかりません`);
-          continue;
-        }
-
-        // ブロックを検索（方向性のある検索、32ブロック）
-        let blocks = this.blockFinder.findBlocks(blockTypes, 32, needed * 2, {
-          direction: 'forward',
-          forwardAngle: 60
-        });
+        // 再帰的に材料を収集
+        const collected = await this.collectMaterialRecursive(blockType, needed, username, processingMaterials);
         
-        if (blocks.length === 0) {
-          // 見つからない場合、ユーザーに確認
-          if (this.userConfirmation && username) {
-            const question = `${blockType}が近くに見つかりません。周辺を移動しながら探してもいいですか？`;
-            const shouldSearch = await this.userConfirmation.ask(username, question, 30000);
-            
-            if (shouldSearch) {
-              // 移動しながら検索
-              blocks = await this.searchWhileMoving(blockTypes, needed * 2, 32);
-            } else {
-              logError(`${blockType}が見つかりませんでした`);
-              return false;
-            }
-          } else {
-            logError(`${blockType}が見つかりませんでした`);
-            return false;
-          }
-        }
-
-        if (blocks.length === 0) {
-          logError(`${blockType}が見つかりませんでした`);
-          return false;
-        }
-
-        // アイテムを収集
-        const collected = await this.itemCollector.collectBlocks(blocks, needed, blockType);
-        log(`${blockType}を${collected}個収集しました`);
-
-        if (collected < needed) {
-          logError(`${blockType}が不足しています（${collected}/${needed}）`);
+        if (!collected) {
+          logError(`${blockType}の収集に失敗しました`);
           return false;
         }
       }
