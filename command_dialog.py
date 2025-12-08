@@ -17,6 +17,7 @@ import requests
 from datetime import datetime
 from typing import List, Dict, Optional
 import platform
+import socket
 
 class CommandDialog:
     def __init__(self, bot_url='http://localhost:3000', project_dir=None):
@@ -46,7 +47,6 @@ class CommandDialog:
         
         # プロセス管理
         self.bot_process = None
-        self.client_process = None
         
         # プロジェクトディレクトリをログに出力
         print(f'プロジェクトディレクトリ: {self.project_dir}')
@@ -65,6 +65,7 @@ class CommandDialog:
         
         # 定期的にステータスを確認
         self.check_status()
+        self.check_server_status()
         self.check_processes()
         
     def load_config(self) -> dict:
@@ -167,29 +168,40 @@ class CommandDialog:
         self.bot_status_label = ttk.Label(bot_frame, text='状態: 未起動', foreground='gray')
         self.bot_status_label.grid(row=1, column=0, columnspan=2, pady=(5, 0))
         
-        # マインクラフトクライアント起動ボタン
-        client_frame = ttk.LabelFrame(left_frame, text='Minecraftクライアント', padding="10")
-        client_frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
-        client_frame.columnconfigure(0, weight=1)
+        # サーバー状態表示
+        server_frame = ttk.LabelFrame(left_frame, text='サーバー状態', padding="10")
+        server_frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
+        server_frame.columnconfigure(0, weight=1)
         
-        self.client_start_button = ttk.Button(client_frame, text='クライアント起動', 
-                                             command=self.start_client)
-        self.client_start_button.grid(row=0, column=0, sticky=(tk.W, tk.E))
-        
-        self.client_status_label = ttk.Label(client_frame, text='状態: 未起動', foreground='gray')
-        self.client_status_label.grid(row=1, column=0, pady=(5, 0))
+        self.server_status_label = ttk.Label(server_frame, text='状態: 確認中...', foreground='blue')
+        self.server_status_label.grid(row=0, column=0, sticky=tk.W)
         
         # コマンド入力
         command_frame = ttk.LabelFrame(left_frame, text='コマンド入力', padding="10")
         command_frame.grid(row=2, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
         command_frame.columnconfigure(0, weight=1)
+        command_frame.rowconfigure(1, weight=1)
         
         ttk.Label(command_frame, text='コマンド:').grid(row=0, column=0, sticky=tk.W, pady=(0, 5))
-        self.command_entry = ttk.Entry(command_frame)
-        self.command_entry.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 5))
-        self.command_entry.bind('<Return>', lambda e: self.send_command())
         
-        send_button = ttk.Button(command_frame, text='送信', command=self.send_command)
+        # コマンド入力テキストボックス（複数行対応、大きくする）
+        command_text_frame = ttk.Frame(command_frame)
+        command_text_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(0, 5))
+        command_text_frame.columnconfigure(0, weight=1)
+        command_text_frame.rowconfigure(0, weight=1)
+        
+        command_scrollbar = ttk.Scrollbar(command_text_frame)
+        command_scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
+        
+        self.command_entry = tk.Text(command_text_frame, height=5, font=('Consolas', 10),
+                                     yscrollcommand=command_scrollbar.set, wrap=tk.WORD)
+        self.command_entry.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        command_scrollbar.config(command=self.command_entry.yview)
+        
+        # Ctrl+Enterで送信
+        self.command_entry.bind('<Control-Return>', lambda e: self.send_command())
+        
+        send_button = ttk.Button(command_frame, text='送信 (Ctrl+Enter)', command=self.send_command)
         send_button.grid(row=2, column=0, pady=(0, 5))
         
         # 履歴クリアボタン
@@ -360,117 +372,6 @@ class CommandDialog:
             messagebox.showerror('エラー', f'Bot停止エラー: {e}')
             self.log_message(f'Bot停止エラー: {e}')
     
-    def start_client(self):
-        """Minecraftクライアントを起動"""
-        try:
-            client_config = self.config.get('client', {})
-            launch_method = client_config.get('launchMethod', 'launcher')
-            launcher_path = client_config.get('launcherPath')
-            
-            self.log_message('Minecraftクライアントを起動中...')
-            
-            if launch_method == 'launcher':
-                # 設定されたパスを確認
-                if launcher_path and launcher_path.lower() != 'null':
-                    # パスが存在するか確認
-                    if not os.path.exists(launcher_path):
-                        self.log_message(f'警告: 設定されたパスが存在しません: {launcher_path}')
-                        launcher_path = None
-                    elif os.path.isdir(launcher_path):
-                        # ディレクトリの場合は実行ファイルではない
-                        self.log_message(f'警告: 設定されたパスはディレクトリです: {launcher_path}')
-                        launcher_path = None
-                    elif not launcher_path.lower().endswith(('.exe', '.lnk', '.bat', '.cmd')):
-                        # 実行ファイルでない可能性
-                        self.log_message(f'警告: 設定されたパスが実行ファイルではない可能性があります: {launcher_path}')
-                
-                # デフォルトのパスを試行
-                if not launcher_path or launcher_path.lower() == 'null':
-                    default_paths = []
-                    if platform.system() == 'Windows':
-                        appdata = os.environ.get('APPDATA', '')
-                        localappdata = os.environ.get('LOCALAPPDATA', '')
-                        program_files = os.environ.get('ProgramFiles', 'C:\\Program Files')
-                        program_files_x86 = os.environ.get('ProgramFiles(x86)', 'C:\\Program Files (x86)')
-                        
-                        default_paths = [
-                            os.path.join(localappdata, 'Programs', 'launcher', 'Minecraft.exe'),
-                            os.path.join(program_files, 'Minecraft Launcher', 'MinecraftLauncher.exe'),
-                            os.path.join(program_files_x86, 'Minecraft Launcher', 'MinecraftLauncher.exe'),
-                            os.path.join(appdata, 'Microsoft', 'Windows', 'Start Menu', 
-                                        'Programs', 'Minecraft Launcher.lnk'),
-                            'C:\\Program Files\\Minecraft Launcher\\MinecraftLauncher.exe',
-                            'C:\\Program Files (x86)\\Minecraft Launcher\\MinecraftLauncher.exe',
-                            'C:\\Users\\' + os.environ.get('USERNAME', '') + '\\AppData\\Local\\Programs\\launcher\\Minecraft.exe'
-                        ]
-                    
-                    self.log_message('Minecraft Launcherを自動検出中...')
-                    for path in default_paths:
-                        if os.path.exists(path):
-                            launcher_path = path
-                            self.log_message(f'Minecraft Launcherを発見: {path}')
-                            break
-                
-                if not launcher_path or not os.path.exists(launcher_path):
-                    error_msg = (
-                        'Minecraft Launcherが見つかりません。\n\n'
-                        '以下のいずれかの方法で解決してください：\n'
-                        '1. config.yamlのclient.launcherPathに正しいパスを設定\n'
-                        '2. Minecraft Launcherをインストール\n\n'
-                        '一般的なパス:\n'
-                        '- C:\\Program Files\\Minecraft Launcher\\MinecraftLauncher.exe\n'
-                        '- C:\\Users\\[ユーザー名]\\AppData\\Local\\Programs\\launcher\\Minecraft.exe'
-                    )
-                    messagebox.showerror('エラー', error_msg)
-                    self.log_message('エラー: Minecraft Launcherが見つかりません')
-                    return
-                
-                # 実行ファイルかどうか確認
-                if os.path.isdir(launcher_path):
-                    messagebox.showerror('エラー', 
-                        f'設定されたパスはディレクトリです。実行ファイルを指定してください。\n\n'
-                        f'現在のパス: {launcher_path}')
-                    self.log_message(f'エラー: パスがディレクトリです: {launcher_path}')
-                    return
-                
-                self.log_message(f'Minecraft Launcherを起動: {launcher_path}')
-                
-                if platform.system() == 'Windows':
-                    # Windowsの場合、新しいプロセスとして起動
-                    if launcher_path.lower().endswith('.lnk'):
-                        # ショートカットの場合は、startコマンドを使用
-                        self.client_process = subprocess.Popen(
-                            ['cmd', '/c', 'start', '', launcher_path],
-                            creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
-                        )
-                    else:
-                        # 実行ファイルの場合
-                        self.client_process = subprocess.Popen(
-                            [launcher_path],
-                            creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS,
-                            stdout=None,
-                            stderr=None,
-                            stdin=None
-                        )
-                else:
-                    self.client_process = subprocess.Popen([launcher_path])
-                
-                self.client_status_label.config(text='状態: 起動中', foreground='green')
-                self.log_message(f'✓ Minecraft Launcherを起動しました: {launcher_path}')
-                
-                server_config = self.config.get('server', {})
-                server_address = f"{server_config.get('host', 'localhost')}:{server_config.get('port', 25565)}"
-                self.log_message(f'サーバー "{server_address}" に手動で接続してください')
-            else:
-                messagebox.showinfo('情報', 'direct起動方法は現在サポートされていません')
-                
-        except Exception as e:
-            error_msg = f'クライアント起動エラー: {e}'
-            messagebox.showerror('エラー', error_msg)
-            self.log_message(f'✗ {error_msg}')
-            import traceback
-            self.log_message(f'詳細: {traceback.format_exc()}')
-    
     def open_log_file(self):
         """ログファイルを開く"""
         log_dir = os.path.join(self.project_dir, 'logs')
@@ -538,16 +439,6 @@ class CommandDialog:
                 # エラーは無視（プロセス確認が失敗しても続行）
                 pass
             
-            # クライアントプロセスの状態
-            if self.client_process:
-                if self.client_process.poll() is None:
-                    self.client_status_label.config(text='状態: 実行中', foreground='green')
-                else:
-                    self.client_process = None
-                    self.client_status_label.config(text='状態: 停止', foreground='gray')
-            else:
-                self.client_status_label.config(text='状態: 未起動', foreground='gray')
-            
             # 2秒後に再確認
             self.root.after(2000, check)
         
@@ -593,13 +484,13 @@ class CommandDialog:
         
         if index < len(sorted_history):
             command = sorted_history[index].get('command', '')
-            self.command_entry.delete(0, tk.END)
-            self.command_entry.insert(0, command)
+            self.command_entry.delete('1.0', tk.END)
+            self.command_entry.insert('1.0', command)
             self.send_command()
     
     def send_command(self):
         """コマンドを送信"""
-        command = self.command_entry.get().strip()
+        command = self.command_entry.get('1.0', tk.END).strip()
         if not command:
             messagebox.showwarning('警告', 'コマンドを入力してください')
             return
@@ -613,7 +504,7 @@ class CommandDialog:
         thread.start()
         
         # 入力欄をクリア
-        self.command_entry.delete(0, tk.END)
+        self.command_entry.delete('1.0', tk.END)
         self.log_message(f'コマンド送信: {command}')
     
     def _send_command_thread(self, command: str):
