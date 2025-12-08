@@ -157,8 +157,8 @@ class BuildingPlanner {
    * 寸法からブロック配置を生成（フォールバック用）
    * @param {Object} dimensions - 寸法
    * @param {string} material - 材料
-   * @param {Object} basePosition - 基準位置
-   * @returns {Array} ブロック配置リスト
+   * @param {Object} basePosition - 基準位置（使用しない、相対座標のため）
+   * @returns {Array} ブロック配置リスト（相対座標）
    */
   generateBlocksFromDimensions(dimensions, material, basePosition) {
     const blocks = [];
@@ -166,16 +166,16 @@ class BuildingPlanner {
     const height = dimensions.height || 5;
     const depth = dimensions.depth || 5;
 
-    // シンプルな箱型の建築を生成
+    // シンプルな箱型の建築を生成（相対座標）
     for (let x = 0; x < width; x++) {
       for (let z = 0; z < depth; z++) {
         for (let y = 0; y < height; y++) {
           // 壁と床のみ（中身は空）
           if (x === 0 || x === width - 1 || z === 0 || z === depth - 1 || y === 0 || y === height - 1) {
             blocks.push({
-              x: basePosition.x + x,
-              y: basePosition.y + y,
-              z: basePosition.z + z,
+              x: x,  // 相対座標（0,0,0が基準点）
+              y: y,
+              z: z,
               blockType: material,
               metadata: 0,
               order: blocks.length + 1

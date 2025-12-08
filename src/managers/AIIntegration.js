@@ -171,74 +171,30 @@ class AIIntegration {
    * @returns {string} プロンプト
    */
   buildPrompt(instruction, context) {
-    const systemPrompt = `あなたはマインクラフトの建築アシスタントです。
-ユーザーからの指示を理解し、建築計画をJSON形式で出力してください。
+    const systemPrompt = `マインクラフト建築アシスタント。指示を理解し、建築計画をJSON形式で出力。
 
-出力形式（必須）:
+出力形式:
 {
   "buildingType": "house|tower|bridge|wall|other",
-  "dimensions": {
-    "width": number,
-    "height": number,
-    "depth": number
-  },
-  "materials": ["block_type", ...],
-  "style": "modern|medieval|japanese|simple|other",
-  "blocks": [
-    {
-      "x": number,
-      "y": number,
-      "z": number,
-      "block": "block_type"
-    }
-  ],
-  "estimatedTime": number,
-  "materialRequirements": [
-    {
-      "blockType": "block_type",
-      "quantity": number
-    }
-  ]
+  "dimensions": {"width": number, "height": number, "depth": number},
+  "materials": ["block_type"],
+  "style": "modern|medieval|japanese|simple|other"
 }
 
-重要なルール:
-1. 座標は相対座標で指定してください（ボットの現在位置を基準点(0,0,0)とします）
-2. ブロックタイプはMinecraftの標準的な名前を使用してください（例: "oak_planks", "stone", "glass"）
-3. blocks配列には、配置するすべてのブロックを含めてください
-4. 建築は現実的で実装可能なサイズにしてください（最大100ブロック程度）
-5. 建築の構造は安定している必要があります（浮遊ブロックは避ける）
+ルール:
+1. 座標は相対座標（ボット位置を(0,0,0)）
+2. ブロックタイプは標準名（例: "oak_planks", "stone", "glass"）
+3. 建築サイズは最大100ブロック程度
+4. 構造は安定（浮遊ブロック禁止）
 
-現在のコンテキスト:
-- ボットの位置: X=${context.botPosition.x.toFixed(2)}, Y=${context.botPosition.y.toFixed(2)}, Z=${context.botPosition.z.toFixed(2)}
-- 利用可能な材料: ${context.availableMaterials.join(', ') || '制限なし'}
-- 最大建築サイズ: ${context.maxSize || 100}ブロック
+コンテキスト:
+- 位置: X=${context.botPosition.x.toFixed(2)}, Y=${context.botPosition.y.toFixed(2)}, Z=${context.botPosition.z.toFixed(2)}
+- 材料: ${context.availableMaterials.join(', ') || '制限なし'}
+- 最大サイズ: ${context.maxSize || 100}ブロック
 
-ユーザーの指示: "${instruction}"
+指示: "${instruction}"
 
-上記の指示に基づいて、建築計画をJSON形式で出力してください。
-
-重要: 
-- JSONは完全で有効な形式である必要があります
-- blocks配列は完全に含めてください（途中で切れないように）
-- JSON以外のテキスト（説明文など）は含めないでください
-- コードブロック記号は使用しないでください
-- 出力はJSONオブジェクトのみで、開始の{から終了の}まで完全に含めてください
-
-出力形式（例）:
-{
-  "buildingType": "house",
-  "dimensions": { "width": 5, "height": 4, "depth": 5 },
-  "materials": ["oak_planks"],
-  "style": "simple",
-  "blocks": [
-    { "x": 0, "y": 0, "z": 0, "block": "oak_planks" },
-    ...
-  ],
-  "estimatedTime": 60,
-  "materialRequirements": [
-    { "blockType": "oak_planks", "quantity": 50 }
-  ]
-}`;
+JSONのみ出力（説明不要、コードブロック記号不要）。`;
 
     return systemPrompt;
   }
@@ -350,11 +306,16 @@ class AIIntegration {
       }
       
       // 必須フィールドの検証
-      if (!plan.blocks || !Array.isArray(plan.blocks)) {
-        throw new Error('blocks配列が見つかりません');
+      // blocks配列は必須ではない（dimensionsから生成可能）
+      if (!plan.dimensions) {
+        throw new Error('dimensionsが見つかりません');
       }
       
-      logDebug(`建築計画を解析しました: ${plan.blocks.length}ブロック`);
+      if (plan.blocks && Array.isArray(plan.blocks)) {
+        logDebug(`建築計画を解析しました: ${plan.blocks.length}ブロック（AIから取得）`);
+      } else {
+        logDebug(`建築計画を解析しました: blocksはdimensionsから生成されます`);
+      }
       
       return plan;
     } catch (error) {
