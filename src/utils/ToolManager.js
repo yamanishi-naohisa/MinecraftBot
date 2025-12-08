@@ -3,51 +3,33 @@
  * ブロック破壊に必要な道具の確認と作成
  */
 
+const fs = require('fs');
+const path = require('path');
+
 class ToolManager {
   constructor(bot) {
     this.bot = bot;
     
-    // ブロックタイプと必要な道具のマッピング
-    this.blockToolMap = {
-      // 石系（ツルハシが必要）
-      'stone': 'pickaxe',
-      'cobblestone': 'pickaxe',
-      'granite': 'pickaxe',
-      'diorite': 'pickaxe',
-      'andesite': 'pickaxe',
-      'iron_ore': 'pickaxe',
-      'gold_ore': 'pickaxe',
-      'diamond_ore': 'pickaxe',
-      'coal_ore': 'pickaxe',
-      'deepslate': 'pickaxe',
-      'deepslate_iron_ore': 'pickaxe',
-      'deepslate_gold_ore': 'pickaxe',
-      'deepslate_diamond_ore': 'pickaxe',
-      'deepslate_coal_ore': 'pickaxe',
-      
-      // 木系（斧が必要）
-      'oak_log': 'axe',
-      'spruce_log': 'axe',
-      'birch_log': 'axe',
-      'jungle_log': 'axe',
-      'acacia_log': 'axe',
-      'dark_oak_log': 'axe',
-      'mangrove_log': 'axe',
-      'cherry_log': 'axe',
-      'oak_planks': 'axe',
-      'spruce_planks': 'axe',
-      'birch_planks': 'axe',
-      'jungle_planks': 'axe',
-      'acacia_planks': 'axe',
-      'dark_oak_planks': 'axe',
-      
-      // 土系（シャベルが必要、ただし道具なしでも可能）
-      'dirt': 'shovel',
-      'grass_block': 'shovel',
-      'sand': 'shovel',
-      'gravel': 'shovel',
-      'clay': 'shovel',
-    };
+    // ブロックツールデータベースを読み込み
+    this.blockDatabase = this.loadBlockDatabase();
+    
+    // ツールレベルの順序
+    this.toolLevelOrder = ['none', 'wooden', 'stone', 'iron', 'diamond', 'netherite'];
+  }
+
+  /**
+   * ブロックツールデータベースを読み込み
+   * @returns {Object} ブロックデータベース
+   */
+  loadBlockDatabase() {
+    try {
+      const dbPath = path.join(__dirname, '../data/blockToolDatabase.json');
+      const dbContent = fs.readFileSync(dbPath, 'utf8');
+      return JSON.parse(dbContent);
+    } catch (error) {
+      console.error('[道具管理] データベース読み込みエラー:', error.message);
+      return { blocks: {}, toolLevels: {}, enchantments: {} };
+    }
   }
 
   /**
@@ -56,19 +38,77 @@ class ToolManager {
    * @returns {string|null} 必要な道具タイプ（'pickaxe', 'axe', 'shovel'など）またはnull
    */
   getRequiredTool(blockType) {
-    // 完全一致
-    if (this.blockToolMap[blockType]) {
-      return this.blockToolMap[blockType];
+    // データベースから検索
+    const blockData = this.getBlockData(blockType);
+    if (blockData && blockData.requiredTool && blockData.requiredTool !== 'none') {
+      return blockData.requiredTool;
     }
     
-    // 部分一致
-    for (const [key, tool] of Object.entries(this.blockToolMap)) {
+    return null;
+  }
+
+  /**
+   * ブロックデータを取得
+   * @param {string} blockType - ブロックタイプ
+   * @returns {Object|null} ブロックデータまたはnull
+   */
+  getBlockData(blockType) {
+    // 完全一致
+    if (this.blockDatabase.blocks[blockType]) {
+      return this.blockDatabase.blocks[blockType];
+    }
+    
+    // 部分一致（例: oak_log → oak_log）
+    for (const [key, data] of Object.entries(this.blockDatabase.blocks)) {
       if (blockType.includes(key) || key.includes(blockType)) {
-        return tool;
+        return data;
       }
     }
     
     return null;
+  }
+
+  /**
+   * ブロックに必要な最小ツールレベルを取得
+   * @param {string} blockType - ブロックタイプ
+   * @returns {string|null} 最小ツールレベル（'wooden', 'stone', 'iron', 'diamond', 'netherite'）またはnull
+   */
+  getRequiredToolLevel(blockType) {
+    const blockData = this.getBlockData(blockType);
+    if (blockData && blockData.minToolLevel && blockData.minToolLevel !== 'none') {
+      return blockData.minToolLevel;
+    }
+    return null;
+  }
+
+  /**
+   * ブロックにシルクタッチが必要かどうか
+   * @param {string} blockType - ブロックタイプ
+   * @returns {boolean} シルクタッチが必要かどうか
+   */
+  isSilkTouchRequired(blockType) {
+    const blockData = this.getBlockData(blockType);
+    return blockData ? blockData.silkTouchRequired === true : false;
+  }
+
+  /**
+   * ブロックにシルクタッチが有効かどうか
+   * @param {string} blockType - ブロックタイプ
+   * @returns {boolean} シルクタッチが有効かどうか
+   */
+  isSilkTouchBeneficial(blockType) {
+    const blockData = this.getBlockData(blockType);
+    return blockData ? blockData.silkTouchBeneficial === true : false;
+  }
+
+  /**
+   * ブロックに幸運が有効かどうか
+   * @param {string} blockType - ブロックタイプ
+   * @returns {boolean} 幸運が有効かどうか
+   */
+  isFortuneBeneficial(blockType) {
+    const blockData = this.getBlockData(blockType);
+    return blockData ? blockData.fortuneBeneficial === true : false;
   }
 
   /**
@@ -473,17 +513,45 @@ class ToolManager {
   /**
    * 道具を装備
    * @param {string} toolType - 道具タイプ
+   * @param {string} blockType - ブロックタイプ（最適な道具を選択するため）
    * @returns {Promise<boolean>} 成功したかどうか
    */
-  async equipTool(toolType) {
-    const tool = this.hasTool(toolType);
+  async equipTool(toolType, blockType = null) {
+    let tool = null;
+    let preferredEnchantment = null;
+
+    // ブロックタイプが指定されている場合、最適な道具を選択
+    if (blockType) {
+      const blockData = this.getBlockData(blockType);
+      if (blockData) {
+        const minLevel = blockData.minToolLevel;
+        
+        // シルクタッチが必要または有効な場合
+        if (blockData.silkTouchRequired || blockData.silkTouchBeneficial) {
+          preferredEnchantment = 'silk_touch';
+        }
+        // 幸運が有効な場合（シルクタッチが不要な場合のみ）
+        else if (blockData.fortuneBeneficial) {
+          preferredEnchantment = 'fortune';
+        }
+
+        tool = this.hasTool(toolType, minLevel, preferredEnchantment);
+      }
+    }
+
+    // ブロックタイプが指定されていない場合、または最適な道具が見つからない場合
+    if (!tool) {
+      tool = this.hasTool(toolType);
+    }
+
     if (!tool) {
       return false;
     }
 
     try {
       await this.bot.equip(tool, 'hand');
-      console.log(`[道具管理] ${toolType}を装備しました`);
+      const enchantmentInfo = preferredEnchantment ? `（推奨: ${preferredEnchantment}）` : '';
+      console.log(`[道具管理] ${toolType}を装備しました${enchantmentInfo}`);
       return true;
     } catch (error) {
       console.error(`[道具管理] 道具装備エラー:`, error.message);
@@ -493,4 +561,5 @@ class ToolManager {
 }
 
 module.exports = ToolManager;
+
 

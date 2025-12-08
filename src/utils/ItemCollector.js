@@ -60,20 +60,38 @@ class ItemCollector {
 
           // 必要な道具を確認・装備
           let toolInfo = '素手';
+          let toolDetails = '';
           if (this.toolManager) {
+            const blockData = this.toolManager.getBlockData(block.type);
             const requiredTool = this.toolManager.getRequiredTool(block.type);
+            const requiredLevel = this.toolManager.getRequiredToolLevel(block.type);
+            const silkTouchRequired = this.toolManager.isSilkTouchRequired(block.type);
+            const silkTouchBeneficial = this.toolManager.isSilkTouchBeneficial(block.type);
+            const fortuneBeneficial = this.toolManager.isFortuneBeneficial(block.type);
+
             if (requiredTool) {
-              const hasTool = this.toolManager.hasTool(requiredTool);
+              const hasTool = this.toolManager.hasTool(requiredTool, requiredLevel);
               if (hasTool) {
-                await this.toolManager.equipTool(requiredTool);
+                await this.toolManager.equipTool(requiredTool, block.type);
                 const equippedItem = this.bot.inventory.slots[this.bot.getEquipmentDestSlot('hand')];
                 toolInfo = equippedItem ? equippedItem.name : `${requiredTool}（装備失敗）`;
+                
+                // 詳細情報を構築
+                const details = [];
+                if (requiredLevel) details.push(`最小レベル: ${requiredLevel}`);
+                if (silkTouchRequired) details.push('シルクタッチ必須');
+                else if (silkTouchBeneficial) details.push('シルクタッチ推奨');
+                if (fortuneBeneficial) details.push('幸運推奨');
+                if (blockData && blockData.notes) details.push(`備考: ${blockData.notes}`);
+                toolDetails = details.length > 0 ? ` (${details.join(', ')})` : '';
+                
                 console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);
-                console.log(`[収集] 使用道具: ${toolInfo}`);
+                console.log(`[収集] 使用道具: ${toolInfo}${toolDetails}`);
               } else {
+                const levelInfo = requiredLevel ? `（最小レベル: ${requiredLevel}）` : '';
                 console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);
-                console.log(`[収集] 警告: ${block.type}を破壊するには${requiredTool}が必要ですが、所持していません。素手で試行します（失敗する可能性があります）`);
-                toolInfo = `素手（${requiredTool}が必要）`;
+                console.log(`[収集] 警告: ${block.type}を破壊するには${requiredTool}${levelInfo}が必要ですが、所持していません。素手で試行します（失敗する可能性があります）`);
+                toolInfo = `素手（${requiredTool}${levelInfo}が必要）`;
               }
             } else {
               console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);

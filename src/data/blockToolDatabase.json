@@ -1,0 +1,501 @@
+{
+  "blocks": {
+    "stone": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false,
+      "notes": "シルクタッチなしで採掘すると丸石としてドロップ"
+    },
+    "cobblestone": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "granite": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "diorite": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "andesite": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "deepslate": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "coal_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘すると石炭をドロップ、幸運で増量"
+    },
+    "deepslate_coal_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true
+    },
+    "iron_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "stone",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘すると生の鉄をドロップ、幸運で増量"
+    },
+    "deepslate_iron_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "stone",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true
+    },
+    "gold_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "iron",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘すると生の金をドロップ、幸運で増量"
+    },
+    "deepslate_gold_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "iron",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true
+    },
+    "diamond_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "iron",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘するとダイヤモンドをドロップ、幸運で増量"
+    },
+    "deepslate_diamond_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "iron",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true
+    },
+    "emerald_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "iron",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘するとエメラルドをドロップ、幸運で増量"
+    },
+    "deepslate_emerald_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "iron",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true
+    },
+    "lapis_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "stone",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘するとラピスラズリをドロップ、幸運で大幅増量"
+    },
+    "deepslate_lapis_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "stone",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true
+    },
+    "redstone_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "iron",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘するとレッドストーンダストをドロップ、幸運で増量"
+    },
+    "deepslate_redstone_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "iron",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true
+    },
+    "nether_quartz_ore": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘するとネザークォーツをドロップ、幸運で増量"
+    },
+    "obsidian": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "diamond",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false,
+      "notes": "ダイヤモンドまたはネザライトのツルハシが必要"
+    },
+    "oak_log": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "spruce_log": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "birch_log": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "jungle_log": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "acacia_log": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "dark_oak_log": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "mangrove_log": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "cherry_log": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "oak_planks": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "spruce_planks": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "birch_planks": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "jungle_planks": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "acacia_planks": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "dark_oak_planks": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "mangrove_planks": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "cherry_planks": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "dirt": {
+      "requiredTool": "shovel",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false,
+      "notes": "素手でも採取可能だが、シャベルを使用すると効率的"
+    },
+    "grass_block": {
+      "requiredTool": "shovel",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false,
+      "notes": "シルクタッチなしで採掘すると土ブロックとしてドロップ"
+    },
+    "mycelium": {
+      "requiredTool": "shovel",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false,
+      "notes": "シルクタッチなしで採掘すると土ブロックとしてドロップ"
+    },
+    "sand": {
+      "requiredTool": "shovel",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false,
+      "notes": "素手でも採取可能だが、シャベルを使用すると効率的"
+    },
+    "gravel": {
+      "requiredTool": "shovel",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true,
+      "notes": "素手でも採取可能だが、シャベルを使用すると効率的、幸運でフリントのドロップ率が上がる"
+    },
+    "clay": {
+      "requiredTool": "shovel",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "ice": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false,
+      "notes": "シルクタッチなしで採掘すると破壊され、アイテムとして回収不可"
+    },
+    "packed_ice": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false
+    },
+    "blue_ice": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false
+    },
+    "glass": {
+      "requiredTool": "none",
+      "minToolLevel": "none",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false,
+      "notes": "シルクタッチなしで採掘すると破壊され、アイテムとして回収不可"
+    },
+    "glass_pane": {
+      "requiredTool": "none",
+      "minToolLevel": "none",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false
+    },
+    "bookshelf": {
+      "requiredTool": "axe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false,
+      "notes": "シルクタッチなしで採掘すると本をドロップ"
+    },
+    "glowstone": {
+      "requiredTool": "none",
+      "minToolLevel": "none",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": true,
+      "notes": "シルクタッチなしで採掘するとグロウストーンダストをドロップ、幸運で増量"
+    },
+    "sea_lantern": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false
+    },
+    "ender_chest": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false,
+      "notes": "シルクタッチなしで採掘するとオブシディアンをドロップ"
+    },
+    "leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true,
+      "notes": "ハサミで採掘すると葉ブロックとして回収可能、幸運でサボテンやリンゴのドロップ率が上がる"
+    },
+    "oak_leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true
+    },
+    "spruce_leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true
+    },
+    "birch_leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true
+    },
+    "jungle_leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true
+    },
+    "acacia_leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true
+    },
+    "dark_oak_leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true
+    },
+    "mangrove_leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true
+    },
+    "cherry_leaves": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": true
+    },
+    "vines": {
+      "requiredTool": "shears",
+      "minToolLevel": "none",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "snow_block": {
+      "requiredTool": "shovel",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": false,
+      "silkTouchBeneficial": false,
+      "fortuneBeneficial": false
+    },
+    "turtle_egg": {
+      "requiredTool": "pickaxe",
+      "minToolLevel": "wooden",
+      "silkTouchRequired": true,
+      "silkTouchBeneficial": true,
+      "fortuneBeneficial": false
+    }
+  },
+  "toolLevels": {
+    "none": 0,
+    "wooden": 1,
+    "stone": 2,
+    "iron": 3,
+    "diamond": 4,
+    "netherite": 5
+  },
+  "enchantments": {
+    "silk_touch": {
+      "name": "silk_touch",
+      "displayName": "シルクタッチ",
+      "description": "ブロックをそのままの形で回収できる"
+    },
+    "fortune": {
+      "name": "fortune",
+      "displayName": "幸運",
+      "description": "鉱石や作物からのドロップ量を増加させる"
+    }
+  }
+}
+
