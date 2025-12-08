@@ -59,14 +59,28 @@ class ConnectionManager {
 
     this.bot.on('error', (err) => {
       console.error('ボットエラー:', err.message || err);
-      // エラーが発生しても、既に接続されている場合は切断しない
-      // 重大なエラーの場合のみ再接続を試行
-      const errorMessage = err.message || String(err);
+      
+      // AggregateErrorの場合は、errors配列を確認
+      let errorCode = err.code;
+      let errorMessage = err.message || String(err);
+      
+      // AggregateErrorの場合、errors配列からエラーコードを取得
+      if (err.errors && Array.isArray(err.errors) && err.errors.length > 0) {
+        const firstError = err.errors[0];
+        errorCode = firstError.code || errorCode;
+        errorMessage = firstError.message || errorMessage;
+      }
       
       // 接続関連のエラーのみ再接続を試行
-      if (errorMessage.includes('ECONNREFUSED') || 
-          errorMessage.includes('timeout') ||
-          errorMessage.includes('disconnect')) {
+      const isConnectionError = 
+        errorCode === 'ECONNREFUSED' ||
+        errorCode === 'ETIMEDOUT' ||
+        errorMessage.includes('ECONNREFUSED') || 
+        errorMessage.includes('timeout') ||
+        errorMessage.includes('disconnect') ||
+        errorMessage.includes('Connection refused');
+      
+      if (isConnectionError) {
         this.isConnecting = false;
         this.isConnected = false;
         
@@ -102,13 +116,16 @@ class ConnectionManager {
    */
   scheduleReconnect() {
     this.reconnectAttempts++;
-    const delay = this.reconnectDelay * this.reconnectAttempts;
-    console.log(`${delay / 1000}秒後に再接続を試みます (試行 ${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
+    // 最初の再接続は5秒後、その後は指数バックオフ（最大30秒）
+    const delay = Math.min(this.reconnectDelay * this.reconnectAttempts, 30000);
+    console.log(`[再接続] ${delay / 1000}秒後に再接続を試みます (試行 ${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
+    console.log(`[再接続] サーバーが起動していない可能性があります。サーバーを起動してください。`);
 
     setTimeout(() => {
       if (!this.isConnected && !this.isConnecting) {
+        console.log(`[再接続] 再接続を試みます...`);
         this.connect().catch(err => {
-          console.error('再接続に失敗しました:', err.message);
+          console.error('[再接続] 再接続に失敗しました:', err.message || err);
         });
       }
     }, delay);
