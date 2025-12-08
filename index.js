@@ -14,6 +14,7 @@ const TeleportManager = require('./src/utils/TeleportManager');
 const ItemCollectionManager = require('./src/utils/ItemCollectionManager');
 const UserConfirmation = require('./src/utils/UserConfirmation');
 const CommandHandler = require('./src/handlers/CommandHandler');
+const InteractiveCommandHandler = require('./src/handlers/InteractiveCommandHandler');
 
 class MinecraftBuildingBot {
   constructor() {
@@ -29,6 +30,7 @@ class MinecraftBuildingBot {
     this.buildingExecutor = null;
     this.userConfirmation = null;
     this.commandHandler = null;
+    this.interactiveCommandHandler = null;
     this.bot = null;
     this.logger = new Logger();
     // ボットの状態管理
@@ -86,6 +88,7 @@ class MinecraftBuildingBot {
       
       // コマンドハンドラを初期化
       this.commandHandler = new CommandHandler(this.bot, this.logger);
+      this.interactiveCommandHandler = new InteractiveCommandHandler(this.bot, this.logger);
       
       // コマンドイベントをリッスン
       this.bot.on('command', async (data) => {
@@ -93,9 +96,12 @@ class MinecraftBuildingBot {
       });
       
       // コマンド入力モードを開始（設定に応じて）
-      const commandMode = process.env.COMMAND_MODE || 'none'; // 'console', 'file', 'http', 'none'
+      const commandMode = process.env.COMMAND_MODE || 'none'; // 'console', 'interactive', 'file', 'http', 'none'
       if (commandMode === 'console') {
         this.commandHandler.startCommandLineMode();
+      } else if (commandMode === 'interactive') {
+        // 対話型モードを開始
+        this.interactiveCommandHandler.startInteractiveMode();
       } else if (commandMode === 'file') {
         this.commandHandler.startFileWatchMode();
       } else if (commandMode === 'http') {
@@ -510,6 +516,9 @@ class MinecraftBuildingBot {
     // コマンドハンドラを停止
     if (this.commandHandler) {
       this.commandHandler.stop();
+    }
+    if (this.interactiveCommandHandler) {
+      this.interactiveCommandHandler.stop();
     }
     
     // 自動追従を停止

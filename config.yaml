@@ -35,13 +35,14 @@ chat:
   responseEnabled: true
 
 # コマンド入力モード設定
-# COMMAND_MODE環境変数で設定可能: 'console', 'file', 'http', 'none'
+# COMMAND_MODE環境変数で設定可能: 'console', 'interactive', 'file', 'http', 'none'
 # console: コマンドラインから直接入力
+# interactive: 対話型ダイアログ（履歴保存・再利用可能）
 # file: commands.txtファイルを監視
 # http: HTTPサーバーでREST APIを提供
 # none: チャットのみ使用（デフォルト）
 command:
-  mode: "none"  # console | file | http | none
+  mode: "none"  # console | interactive | file | http | none
   httpPort: 3000  # HTTPモードの場合のポート番号
 
 # クライアント自動起動設定
