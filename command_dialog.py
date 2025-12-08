@@ -440,22 +440,26 @@ class CommandDialog:
     
     def stop_bot(self):
         """Botを停止"""
-        if not self.bot_process:
-            return
-        
         try:
             if messagebox.askyesno('確認', 'Botを停止しますか？'):
                 self.log_message('Botを停止中...')
                 
                 if platform.system() == 'Windows':
-                    subprocess.run(['taskkill', '/F', '/T', '/PID', str(self.bot_process.pid)], 
-                                 capture_output=True)
+                    # GUI経由で起動したプロセスツリーを終了
+                    if self.bot_process:
+                        subprocess.run(['taskkill', '/F', '/T', '/PID', str(self.bot_process.pid)], 
+                                     capture_output=True)
+                    # 念のため node.exe 全体も終了（残存プロセス対策）
+                    subprocess.run(['taskkill', '/F', '/IM', 'node.exe'], capture_output=True)
                 else:
-                    self.bot_process.terminate()
-                    try:
-                        self.bot_process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        self.bot_process.kill()
+                    if self.bot_process:
+                        self.bot_process.terminate()
+                        try:
+                            self.bot_process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            self.bot_process.kill()
+                    # 念のため pkill でも終了
+                    subprocess.run(['pkill', '-f', 'node.*index.js'], capture_output=True)
                 
                 self.bot_process = None
                 self.bot_start_button.config(state=tk.NORMAL)
