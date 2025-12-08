@@ -507,6 +507,11 @@ class MinecraftBuildingBot {
    * ボットをシャットダウン
    */
   shutdown() {
+    // コマンドハンドラを停止
+    if (this.commandHandler) {
+      this.commandHandler.stop();
+    }
+    
     // 自動追従を停止
     if (this.teleportManager) {
       this.teleportManager.stopAutoFollow();
