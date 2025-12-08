@@ -9,29 +9,54 @@ import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext
 import json
 import os
-import requests
+import sys
+import subprocess
 import threading
+import yaml
+import requests
 from datetime import datetime
-from typing import List, Dict
+from typing import List, Dict, Optional
+import platform
 
 class CommandDialog:
-    def __init__(self, bot_url='http://localhost:3000'):
+    def __init__(self, bot_url='http://localhost:3000', project_dir=None):
         self.bot_url = bot_url
-        self.history_file = 'command_history.json'
+        self.project_dir = project_dir or os.path.dirname(os.path.abspath(__file__))
+        self.history_file = os.path.join(self.project_dir, 'command_history.json')
+        self.config_file = os.path.join(self.project_dir, 'config.yaml')
         self.command_history = self.load_history()
+        self.config = self.load_config()
+        
+        # プロセス管理
+        self.bot_process = None
+        self.client_process = None
         
         # GUIの初期化
         self.root = tk.Tk()
-        self.root.title('Minecraft Bot コマンド入力')
-        self.root.geometry('800x600')
+        self.root.title('Minecraft Bot コントロールパネル')
+        self.root.geometry('1000x700')
         self.root.resizable(True, True)
+        
+        # 終了時の処理
+        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
         
         self.setup_ui()
         self.update_history_list()
         
         # 定期的にステータスを確認
         self.check_status()
+        self.check_processes()
         
+    def load_config(self) -> dict:
+        """config.yamlを読み込み"""
+        try:
+            if os.path.exists(self.config_file):
+                with open(self.config_file, 'r', encoding='utf-8') as f:
+                    return yaml.safe_load(f) or {}
+        except Exception as e:
+            print(f'設定読み込みエラー: {e}')
+        return {}
+    
     def load_history(self) -> List[Dict]:
         """履歴を読み込み"""
         if os.path.exists(self.history_file):
@@ -96,32 +121,73 @@ class CommandDialog:
         main_frame.rowconfigure(1, weight=1)
         
         # タイトル
-        title_label = ttk.Label(main_frame, text='Minecraft Bot コマンド入力', 
-                               font=('Arial', 16, 'bold'))
-        title_label.grid(row=0, column=0, columnspan=2, pady=(0, 10))
+        title_label = ttk.Label(main_frame, text='Minecraft Bot コントロールパネル', 
+                               font=('Arial', 18, 'bold'))
+        title_label.grid(row=0, column=0, columnspan=2, pady=(0, 15))
         
-        # 左側: コマンド入力
-        left_frame = ttk.LabelFrame(main_frame, text='コマンド入力', padding="10")
+        # 左側: コントロールパネル
+        left_frame = ttk.LabelFrame(main_frame, text='コントロール', padding="15")
         left_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), padx=(0, 5))
         left_frame.columnconfigure(0, weight=1)
         
-        # コマンド入力欄
-        ttk.Label(left_frame, text='コマンド:').grid(row=0, column=0, sticky=tk.W, pady=(0, 5))
-        self.command_entry = ttk.Entry(left_frame, width=40)
+        # Bot起動/停止ボタン
+        bot_frame = ttk.LabelFrame(left_frame, text='Bot管理', padding="10")
+        bot_frame.grid(row=0, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
+        bot_frame.columnconfigure(0, weight=1)
+        bot_frame.columnconfigure(1, weight=1)
+        
+        self.bot_start_button = ttk.Button(bot_frame, text='Bot起動', 
+                                          command=self.start_bot, state=tk.NORMAL)
+        self.bot_start_button.grid(row=0, column=0, padx=(0, 5), sticky=(tk.W, tk.E))
+        
+        self.bot_stop_button = ttk.Button(bot_frame, text='Bot停止', 
+                                         command=self.stop_bot, state=tk.DISABLED)
+        self.bot_stop_button.grid(row=0, column=1, sticky=(tk.W, tk.E))
+        
+        self.bot_status_label = ttk.Label(bot_frame, text='状態: 未起動', foreground='gray')
+        self.bot_status_label.grid(row=1, column=0, columnspan=2, pady=(5, 0))
+        
+        # マインクラフトクライアント起動ボタン
+        client_frame = ttk.LabelFrame(left_frame, text='Minecraftクライアント', padding="10")
+        client_frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
+        client_frame.columnconfigure(0, weight=1)
+        
+        self.client_start_button = ttk.Button(client_frame, text='クライアント起動', 
+                                             command=self.start_client)
+        self.client_start_button.grid(row=0, column=0, sticky=(tk.W, tk.E))
+        
+        self.client_status_label = ttk.Label(client_frame, text='状態: 未起動', foreground='gray')
+        self.client_status_label.grid(row=1, column=0, pady=(5, 0))
+        
+        # コマンド入力
+        command_frame = ttk.LabelFrame(left_frame, text='コマンド入力', padding="10")
+        command_frame.grid(row=2, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
+        command_frame.columnconfigure(0, weight=1)
+        
+        ttk.Label(command_frame, text='コマンド:').grid(row=0, column=0, sticky=tk.W, pady=(0, 5))
+        self.command_entry = ttk.Entry(command_frame)
         self.command_entry.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 5))
         self.command_entry.bind('<Return>', lambda e: self.send_command())
         
-        # 送信ボタン
-        send_button = ttk.Button(left_frame, text='送信', command=self.send_command)
-        send_button.grid(row=2, column=0, pady=(0, 10))
+        send_button = ttk.Button(command_frame, text='送信', command=self.send_command)
+        send_button.grid(row=2, column=0, pady=(0, 5))
         
         # 履歴クリアボタン
-        clear_button = ttk.Button(left_frame, text='履歴をクリア', command=self.clear_history)
+        clear_button = ttk.Button(command_frame, text='履歴をクリア', command=self.clear_history)
         clear_button.grid(row=3, column=0, pady=(0, 10))
         
+        # ログ表示ボタン
+        log_frame = ttk.LabelFrame(left_frame, text='ログ', padding="10")
+        log_frame.grid(row=3, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
+        log_frame.columnconfigure(0, weight=1)
+        
+        view_log_button = ttk.Button(log_frame, text='ログファイルを開く', 
+                                    command=self.open_log_file)
+        view_log_button.grid(row=0, column=0, sticky=(tk.W, tk.E))
+        
         # ステータス表示
-        status_frame = ttk.LabelFrame(left_frame, text='ステータス', padding="10")
-        status_frame.grid(row=4, column=0, sticky=(tk.W, tk.E), pady=(10, 0))
+        status_frame = ttk.LabelFrame(left_frame, text='接続ステータス', padding="10")
+        status_frame.grid(row=4, column=0, sticky=(tk.W, tk.E))
         
         self.status_label = ttk.Label(status_frame, text='接続中...', foreground='blue')
         self.status_label.grid(row=0, column=0, sticky=tk.W)
@@ -161,9 +227,217 @@ class CommandDialog:
         log_frame.columnconfigure(0, weight=1)
         log_frame.rowconfigure(0, weight=1)
         
-        self.log_text = scrolledtext.ScrolledText(log_frame, height=8, font=('Consolas', 9))
+        self.log_text = scrolledtext.ScrolledText(log_frame, height=10, font=('Consolas', 9))
         self.log_text.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         self.log_text.config(state=tk.DISABLED)
+    
+    def start_bot(self):
+        """Botを起動"""
+        if self.bot_process and self.bot_process.poll() is None:
+            messagebox.showinfo('情報', 'Botは既に起動しています')
+            return
+        
+        try:
+            self.log_message('Botを起動中...')
+            self.bot_start_button.config(state=tk.DISABLED)
+            
+            # npm startを実行
+            if platform.system() == 'Windows':
+                self.bot_process = subprocess.Popen(
+                    ['npm', 'start'],
+                    cwd=self.project_dir,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    creationflags=subprocess.CREATE_NEW_CONSOLE
+                )
+            else:
+                self.bot_process = subprocess.Popen(
+                    ['npm', 'start'],
+                    cwd=self.project_dir,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE
+                )
+            
+            self.bot_stop_button.config(state=tk.NORMAL)
+            self.bot_status_label.config(text='状態: 起動中...', foreground='orange')
+            self.log_message('Bot起動コマンドを実行しました')
+            
+            # プロセス監視スレッド
+            threading.Thread(target=self._monitor_bot_process, daemon=True).start()
+            
+        except Exception as e:
+            messagebox.showerror('エラー', f'Bot起動エラー: {e}')
+            self.bot_start_button.config(state=tk.NORMAL)
+            self.log_message(f'Bot起動エラー: {e}')
+    
+    def _monitor_bot_process(self):
+        """Botプロセスを監視"""
+        if self.bot_process:
+            self.bot_process.wait()
+            self.root.after(0, lambda: self._on_bot_process_exit())
+    
+    def _on_bot_process_exit(self):
+        """Botプロセス終了時の処理"""
+        self.bot_process = None
+        self.bot_start_button.config(state=tk.NORMAL)
+        self.bot_stop_button.config(state=tk.DISABLED)
+        self.bot_status_label.config(text='状態: 停止', foreground='gray')
+        self.log_message('Botが停止しました')
+    
+    def stop_bot(self):
+        """Botを停止"""
+        if not self.bot_process:
+            return
+        
+        try:
+            if messagebox.askyesno('確認', 'Botを停止しますか？'):
+                self.log_message('Botを停止中...')
+                
+                if platform.system() == 'Windows':
+                    # Windowsの場合、プロセスツリーを終了
+                    subprocess.run(['taskkill', '/F', '/T', '/PID', str(self.bot_process.pid)], 
+                                 capture_output=True)
+                else:
+                    self.bot_process.terminate()
+                    try:
+                        self.bot_process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.bot_process.kill()
+                
+                self.bot_process = None
+                self.bot_start_button.config(state=tk.NORMAL)
+                self.bot_stop_button.config(state=tk.DISABLED)
+                self.bot_status_label.config(text='状態: 停止', foreground='gray')
+                self.log_message('Botを停止しました')
+        except Exception as e:
+            messagebox.showerror('エラー', f'Bot停止エラー: {e}')
+            self.log_message(f'Bot停止エラー: {e}')
+    
+    def start_client(self):
+        """Minecraftクライアントを起動"""
+        try:
+            client_config = self.config.get('client', {})
+            launch_method = client_config.get('launchMethod', 'launcher')
+            launcher_path = client_config.get('launcherPath')
+            
+            self.log_message('Minecraftクライアントを起動中...')
+            
+            if launch_method == 'launcher':
+                if not launcher_path:
+                    # デフォルトのパスを試行
+                    default_paths = []
+                    if platform.system() == 'Windows':
+                        appdata = os.environ.get('APPDATA', '')
+                        localappdata = os.environ.get('LOCALAPPDATA', '')
+                        default_paths = [
+                            os.path.join(appdata, 'Microsoft', 'Windows', 'Start Menu', 
+                                        'Programs', 'Minecraft Launcher.lnk'),
+                            os.path.join(localappdata, 'Programs', 'launcher', 'Minecraft.exe'),
+                            'C:\\Program Files (x86)\\Minecraft Launcher\\MinecraftLauncher.exe',
+                            'C:\\Program Files\\Minecraft Launcher\\MinecraftLauncher.exe'
+                        ]
+                    
+                    launcher_path = None
+                    for path in default_paths:
+                        if os.path.exists(path):
+                            launcher_path = path
+                            break
+                    
+                    if not launcher_path:
+                        messagebox.showerror('エラー', 
+                            'Minecraft Launcherが見つかりません。\n'
+                            'config.yamlのclient.launcherPathを設定してください。')
+                        return
+                
+                if platform.system() == 'Windows':
+                    self.client_process = subprocess.Popen(
+                        [launcher_path],
+                        creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
+                    )
+                else:
+                    self.client_process = subprocess.Popen([launcher_path])
+                
+                self.client_status_label.config(text='状態: 起動中', foreground='green')
+                self.log_message(f'Minecraft Launcherを起動しました: {launcher_path}')
+                
+                server_config = self.config.get('server', {})
+                server_address = f"{server_config.get('host', 'localhost')}:{server_config.get('port', 25565)}"
+                self.log_message(f'サーバー "{server_address}" に手動で接続してください')
+            else:
+                messagebox.showinfo('情報', 'direct起動方法は現在サポートされていません')
+                
+        except Exception as e:
+            messagebox.showerror('エラー', f'クライアント起動エラー: {e}')
+            self.log_message(f'クライアント起動エラー: {e}')
+    
+    def open_log_file(self):
+        """ログファイルを開く"""
+        log_dir = os.path.join(self.project_dir, 'logs')
+        if not os.path.exists(log_dir):
+            messagebox.showinfo('情報', 'ログディレクトリが存在しません')
+            return
+        
+        # 最新のログファイルを探す
+        log_files = []
+        if os.path.exists(log_dir):
+            for file in os.listdir(log_dir):
+                if file.endswith('.log'):
+                    file_path = os.path.join(log_dir, file)
+                    log_files.append((os.path.getmtime(file_path), file_path))
+        
+        if not log_files:
+            messagebox.showinfo('情報', 'ログファイルが見つかりません')
+            return
+        
+        # 最新のログファイルを開く
+        latest_log = max(log_files, key=lambda x: x[0])[1]
+        
+        try:
+            if platform.system() == 'Windows':
+                os.startfile(latest_log)
+            elif platform.system() == 'Darwin':  # macOS
+                subprocess.run(['open', latest_log])
+            else:  # Linux
+                subprocess.run(['xdg-open', latest_log])
+            
+            self.log_message(f'ログファイルを開きました: {os.path.basename(latest_log)}')
+        except Exception as e:
+            messagebox.showerror('エラー', f'ログファイルを開けませんでした: {e}')
+            self.log_message(f'ログファイルを開くエラー: {e}')
+    
+    def check_processes(self):
+        """プロセスの状態を確認"""
+        def check():
+            # Botプロセスの状態
+            if self.bot_process:
+                if self.bot_process.poll() is None:
+                    # 実行中
+                    self.bot_status_label.config(text='状態: 実行中', foreground='green')
+                    self.bot_start_button.config(state=tk.DISABLED)
+                    self.bot_stop_button.config(state=tk.NORMAL)
+                else:
+                    # 終了
+                    self.bot_process = None
+                    self.bot_status_label.config(text='状態: 停止', foreground='gray')
+                    self.bot_start_button.config(state=tk.NORMAL)
+                    self.bot_stop_button.config(state=tk.DISABLED)
+            else:
+                self.bot_status_label.config(text='状態: 未起動', foreground='gray')
+            
+            # クライアントプロセスの状態
+            if self.client_process:
+                if self.client_process.poll() is None:
+                    self.client_status_label.config(text='状態: 実行中', foreground='green')
+                else:
+                    self.client_process = None
+                    self.client_status_label.config(text='状態: 停止', foreground='gray')
+            else:
+                self.client_status_label.config(text='状態: 未起動', foreground='gray')
+            
+            # 2秒後に再確認
+            self.root.after(2000, check)
+        
+        check()
     
     def update_history_list(self):
         """履歴リストを更新"""
@@ -285,6 +559,13 @@ class CommandDialog:
         
         check()
     
+    def on_closing(self):
+        """ウィンドウを閉じる時の処理"""
+        if self.bot_process and self.bot_process.poll() is None:
+            if messagebox.askyesno('確認', 'Botが実行中です。終了しますか？'):
+                self.stop_bot()
+        self.root.destroy()
+    
     def run(self):
         """アプリケーションを実行"""
         self.root.mainloop()
@@ -294,7 +575,7 @@ if __name__ == '__main__':
     
     # コマンドライン引数からURLを取得
     bot_url = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:3000'
+    project_dir = sys.argv[2] if len(sys.argv) > 2 else None
     
-    app = CommandDialog(bot_url=bot_url)
+    app = CommandDialog(bot_url=bot_url, project_dir=project_dir)
     app.run()
-
