@@ -64,10 +64,20 @@ class CommandHandler {
           }
         });
       } else if (req.method === 'GET' && req.url === '/status') {
+        // Botの現在の活動状況を取得
+        let currentActivity = null;
+        if (this.bot && this.bot.currentTask) {
+          currentActivity = {
+            task: this.bot.currentTask,
+            isIdle: this.bot.isIdle || false
+          };
+        }
+        
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ 
           status: 'running',
-          bot: this.bot ? this.bot.username : 'not connected'
+          bot: this.bot ? this.bot.username : 'not connected',
+          currentActivity: currentActivity
         }));
       } else {
         res.writeHead(404, { 'Content-Type': 'application/json' });

@@ -19,6 +19,7 @@ from typing import List, Dict, Optional
 import platform
 import socket
 import time
+import re
 
 class CommandDialog:
     def __init__(self, bot_url='http://localhost:3000', project_dir=None):
@@ -55,26 +56,29 @@ class CommandDialog:
         self.last_log_position = 0
         self.log_monitor_running = False
         
+        # Bot活動状況
+        self.current_activity = None
+        
         # プロジェクトディレクトリをログに出力
         print(f'プロジェクトディレクトリ: {self.project_dir}')
         
         # GUIの初期化
         self.root = tk.Tk()
         self.root.title('Minecraft Bot コントロールパネル')
-        self.root.geometry('1200x800')
+        self.root.geometry('1400x900')
         self.root.resizable(True, True)
         
         # 終了時の処理
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
         
         self.setup_ui()
-        self.update_history_list()
         self.update_command_combo()
         
         # 定期的にステータスを確認
         self.check_status()
         self.check_server_status()
         self.check_processes()
+        self.check_activity()
         
         # ログファイル監視を開始
         self.start_log_monitor()
@@ -139,7 +143,6 @@ class CommandDialog:
             self.command_history = self.command_history[:100]
         
         self.save_history()
-        self.update_history_list()
         self.update_command_combo()
     
     def setup_ui(self):
@@ -151,129 +154,101 @@ class CommandDialog:
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
         main_frame.columnconfigure(0, weight=1)
-        main_frame.columnconfigure(1, weight=1)
-        main_frame.rowconfigure(1, weight=1)
-        main_frame.rowconfigure(2, weight=1)
+        main_frame.rowconfigure(2, weight=3)  # ログエリアを3/4に
+        main_frame.rowconfigure(1, weight=1)  # 活動状況エリアを1/4に
         
         # タイトル
         title_label = ttk.Label(main_frame, text='Minecraft Bot コントロールパネル', 
                                font=('Arial', 18, 'bold'))
-        title_label.grid(row=0, column=0, columnspan=2, pady=(0, 15))
+        title_label.grid(row=0, column=0, pady=(0, 10))
         
-        # 左側: コントロールパネル（1:1の比率）
-        left_frame = ttk.LabelFrame(main_frame, text='コントロール', padding="15")
-        left_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), padx=(0, 5))
-        left_frame.columnconfigure(0, weight=1)
-        left_frame.rowconfigure(4, weight=1)
+        # 上部: ボタン類を1行にまとめる
+        button_frame = ttk.Frame(main_frame)
+        button_frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
+        button_frame.columnconfigure(1, weight=1)
         
         # Bot起動/停止ボタン
-        bot_frame = ttk.LabelFrame(left_frame, text='Bot管理', padding="10")
-        bot_frame.grid(row=0, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
-        bot_frame.columnconfigure(0, weight=1)
-        bot_frame.columnconfigure(1, weight=1)
-        
-        self.bot_start_button = ttk.Button(bot_frame, text='Bot起動', 
+        self.bot_start_button = ttk.Button(button_frame, text='Bot起動', 
                                           command=self.start_bot, state=tk.NORMAL)
-        self.bot_start_button.grid(row=0, column=0, padx=(0, 5), sticky=(tk.W, tk.E))
+        self.bot_start_button.grid(row=0, column=0, padx=(0, 5))
         
-        self.bot_stop_button = ttk.Button(bot_frame, text='Bot停止', 
+        self.bot_stop_button = ttk.Button(button_frame, text='Bot停止', 
                                          command=self.stop_bot, state=tk.DISABLED)
-        self.bot_stop_button.grid(row=0, column=1, sticky=(tk.W, tk.E))
+        self.bot_stop_button.grid(row=0, column=1, padx=(0, 5))
         
-        self.bot_status_label = ttk.Label(bot_frame, text='状態: 未起動', foreground='gray')
-        self.bot_status_label.grid(row=1, column=0, columnspan=2, pady=(5, 0))
+        self.bot_status_label = ttk.Label(button_frame, text='状態: 未起動', foreground='gray')
+        self.bot_status_label.grid(row=0, column=2, padx=(0, 20))
         
         # サーバー状態表示
-        server_frame = ttk.LabelFrame(left_frame, text='サーバー状態', padding="10")
-        server_frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
-        server_frame.columnconfigure(0, weight=1)
-        
-        self.server_status_label = ttk.Label(server_frame, text='状態: 確認中...', foreground='blue')
-        self.server_status_label.grid(row=0, column=0, sticky=tk.W)
+        self.server_status_label = ttk.Label(button_frame, text='サーバー: 確認中...', foreground='blue')
+        self.server_status_label.grid(row=0, column=3, padx=(0, 20))
         
         # コマンド入力（ComboBox形式）
-        command_frame = ttk.LabelFrame(left_frame, text='コマンド入力', padding="10")
-        command_frame.grid(row=2, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
-        command_frame.columnconfigure(0, weight=1)
+        ttk.Label(button_frame, text='コマンド:').grid(row=0, column=4, padx=(0, 5))
         
-        ttk.Label(command_frame, text='コマンド:').grid(row=0, column=0, sticky=tk.W, pady=(0, 5))
-        
-        # ComboBox（編集可能、履歴から選択可能）
-        self.command_combo = ttk.Combobox(command_frame, font=('Consolas', 11), 
-                                          state='normal', width=50)
-        self.command_combo.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 5))
+        self.command_combo = ttk.Combobox(button_frame, font=('Consolas', 10), 
+                                          state='normal', width=30)
+        self.command_combo.grid(row=0, column=5, padx=(0, 5))
         
         # Enterキーで送信
         self.command_combo.bind('<Return>', lambda e: self.send_command())
         # フォーカス時にIMEを有効化（Windows）
         if platform.system() == 'Windows':
             try:
-                # IMEを有効化するための設定
                 self.command_combo.bind('<FocusIn>', self._enable_ime)
             except:
                 pass
         
-        send_button = ttk.Button(command_frame, text='送信 (Enter)', command=self.send_command)
-        send_button.grid(row=2, column=0, pady=(0, 5))
+        send_button = ttk.Button(button_frame, text='送信', command=self.send_command)
+        send_button.grid(row=0, column=6, padx=(0, 5))
         
         # 履歴クリアボタン
-        clear_button = ttk.Button(command_frame, text='履歴をクリア', command=self.clear_history)
-        clear_button.grid(row=3, column=0, pady=(0, 10))
+        clear_button = ttk.Button(button_frame, text='履歴クリア', command=self.clear_history)
+        clear_button.grid(row=0, column=7, padx=(0, 5))
         
-        # ログ表示ボタン
-        log_frame = ttk.LabelFrame(left_frame, text='ログ', padding="10")
-        log_frame.grid(row=3, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
-        log_frame.columnconfigure(0, weight=1)
-        
-        view_log_button = ttk.Button(log_frame, text='ログファイルを開く', 
+        # ログファイルを開くボタン
+        view_log_button = ttk.Button(button_frame, text='ログファイルを開く', 
                                     command=self.open_log_file)
-        view_log_button.grid(row=0, column=0, sticky=(tk.W, tk.E))
+        view_log_button.grid(row=0, column=8, padx=(0, 5))
         
-        # ステータス表示
-        status_frame = ttk.LabelFrame(left_frame, text='接続ステータス', padding="10")
-        status_frame.grid(row=4, column=0, sticky=(tk.W, tk.E))
+        # 接続ステータス
+        self.status_label = ttk.Label(button_frame, text='接続中...', foreground='blue')
+        self.status_label.grid(row=0, column=9, sticky=tk.E)
         
-        self.status_label = ttk.Label(status_frame, text='接続中...', foreground='blue', width=40, anchor=tk.W)
-        self.status_label.grid(row=0, column=0, sticky=(tk.W, tk.E))
+        # Botの現在の活動状況表示（ログウインドウの上）
+        activity_frame = ttk.LabelFrame(main_frame, text='Botの現在の活動状況', padding="10")
+        activity_frame.grid(row=2, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(0, 10))
+        activity_frame.columnconfigure(0, weight=1)
         
-        # 右側: 履歴（1:1の比率）
-        right_frame = ttk.LabelFrame(main_frame, text='コマンド履歴（最近使用したものが上）', padding="10")
-        right_frame.grid(row=1, column=1, sticky=(tk.W, tk.E, tk.N, tk.S), padx=(5, 0))
-        right_frame.columnconfigure(0, weight=1)
-        right_frame.rowconfigure(0, weight=1)
+        self.activity_text = scrolledtext.ScrolledText(activity_frame, height=4, font=('Consolas', 10))
+        self.activity_text.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        self.activity_text.config(state=tk.DISABLED)
         
-        # 履歴リスト（表示のみ）
-        history_frame = ttk.Frame(right_frame)
-        history_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        history_frame.columnconfigure(0, weight=1)
-        history_frame.rowconfigure(0, weight=1)
-        
-        # スクロール可能なリストボックス
-        scrollbar = ttk.Scrollbar(history_frame)
-        scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
-        
-        self.history_listbox = tk.Listbox(history_frame, yscrollcommand=scrollbar.set, 
-                                          selectmode=tk.SINGLE, font=('Consolas', 10))
-        self.history_listbox.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        # 表示のみ（選択しても何もしない）
-        
-        scrollbar.config(command=self.history_listbox.yview)
-        
-        # ログ表示エリア（全幅）
+        # ログ表示エリア（全幅、3/4のサイズ）
         log_display_frame = ttk.LabelFrame(main_frame, text='Botログ（すべての状況）', padding="10")
-        log_display_frame.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(10, 0))
+        log_display_frame.grid(row=3, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         log_display_frame.columnconfigure(0, weight=1)
         log_display_frame.rowconfigure(0, weight=1)
         
-        self.log_text = scrolledtext.ScrolledText(log_display_frame, height=15, font=('Consolas', 9))
+        self.log_text = scrolledtext.ScrolledText(log_display_frame, height=20, font=('Consolas', 9))
         self.log_text.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         self.log_text.config(state=tk.DISABLED)
+        
+        # ログのカラー表示用タグを設定
+        self.log_text.tag_config('INFO', foreground='blue')
+        self.log_text.tag_config('ERROR', foreground='red')
+        self.log_text.tag_config('WARN', foreground='orange')
+        self.log_text.tag_config('SUCCESS', foreground='green')
+        self.log_text.tag_config('DEBUG', foreground='gray')
+        self.log_text.tag_config('AI', foreground='cyan')
+        self.log_text.tag_config('建築', foreground='yellow')
+        self.log_text.tag_config('ボット', foreground='magenta')
+        self.log_text.tag_config('GUI', foreground='purple')
+        self.log_text.tag_config('チャット', foreground='lightblue')
     
     def _enable_ime(self, event):
         """IMEを有効化（Windows用）"""
         try:
-            # WindowsでIMEを有効化するための処理
-            # 実際のIME制御はOSレベルで行われるため、ここではフォーカスを確保
             event.widget.focus_set()
         except:
             pass
@@ -287,22 +262,6 @@ class CommandDialog:
         
         commands = [item.get('command', '') for item in sorted_history[:50]]
         self.command_combo['values'] = commands
-    
-    def select_from_history(self):
-        """履歴から選択したコマンドをComboBoxに設定"""
-        selection = self.history_listbox.curselection()
-        if not selection:
-            return
-        
-        index = selection[0]
-        sorted_history = sorted(self.command_history, 
-                              key=lambda x: x.get('lastUsed', ''), 
-                              reverse=True)
-        
-        if index < len(sorted_history):
-            command = sorted_history[index].get('command', '')
-            self.command_combo.set(command)
-            self.command_combo.focus_set()
     
     def is_server_running(self) -> bool:
         """サーバーが起動しているか確認"""
@@ -334,7 +293,6 @@ class CommandDialog:
                 
                 # Node.jsでサーバー起動スクリプトを実行
                 if platform.system() == 'Windows':
-                    # サーバーは別ウィンドウで起動（ログを確認できるように）
                     subprocess.Popen(
                         ['cmd', '/c', 'start', 'cmd', '/k', 'node', 'start-server.js'],
                         cwd=self.project_dir,
@@ -413,8 +371,6 @@ class CommandDialog:
         try:
             # npm startを実行
             if platform.system() == 'Windows':
-                # Windowsの場合、新しいコンソールウィンドウで実行
-                # CREATE_NEW_CONSOLEのみを使用（DETACHED_PROCESSとは併用不可）
                 self.bot_process = subprocess.Popen(
                     ['cmd', '/c', 'start', 'cmd', '/k', 'npm', 'start'],
                     cwd=self.project_dir,
@@ -424,7 +380,6 @@ class CommandDialog:
                     creationflags=subprocess.CREATE_NEW_CONSOLE
                 )
             else:
-                # Unix系の場合
                 self.bot_process = subprocess.Popen(
                     ['npm', 'start'],
                     cwd=self.project_dir,
@@ -457,7 +412,6 @@ class CommandDialog:
     
     def _verify_bot_started(self):
         """Botが正常に起動したか確認"""
-        # nodeプロセスが実行中か確認
         try:
             if platform.system() == 'Windows':
                 result = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq node.exe'], 
@@ -466,7 +420,6 @@ class CommandDialog:
                     self.bot_status_label.config(text='状態: 実行中', foreground='green')
                     self.log_message('Botが正常に起動しました')
                 else:
-                    # プロセスが見つからない場合、起動に失敗した可能性
                     if self.bot_process and self.bot_process.poll() is not None:
                         self.bot_status_label.config(text='状態: 起動失敗', foreground='red')
                         self.bot_start_button.config(state=tk.NORMAL)
@@ -474,7 +427,6 @@ class CommandDialog:
                         self.log_message('警告: Botプロセスが見つかりません。コンソールウィンドウでエラーを確認してください。')
         except Exception as e:
             self.log_message(f'プロセス確認エラー: {e}')
-    
     
     def stop_bot(self):
         """Botを停止"""
@@ -486,7 +438,6 @@ class CommandDialog:
                 self.log_message('Botを停止中...')
                 
                 if platform.system() == 'Windows':
-                    # Windowsの場合、プロセスツリーを終了
                     subprocess.run(['taskkill', '/F', '/T', '/PID', str(self.bot_process.pid)], 
                                  capture_output=True)
                 else:
@@ -514,7 +465,6 @@ class CommandDialog:
             messagebox.showinfo('情報', 'ログディレクトリが存在しません')
             return
         
-        # 最新のログファイルを探す
         log_files = []
         if os.path.exists(self.log_dir):
             for file in os.listdir(self.log_dir):
@@ -526,7 +476,6 @@ class CommandDialog:
             messagebox.showinfo('情報', 'ログファイルが見つかりません')
             return
         
-        # 最新のログファイルを開く
         latest_log = max(log_files, key=lambda x: x[0])[1]
         
         try:
@@ -571,28 +520,23 @@ class CommandDialog:
         def monitor():
             while self.log_monitor_running:
                 try:
-                    # 最新のログファイルを再検索（新しいファイルが作成された場合）
                     latest_log = self.find_latest_log_file()
                     if latest_log:
                         if latest_log != self.log_file_path:
-                            # 新しいログファイルが見つかった
                             self.log_file_path = latest_log
                             self.last_log_position = 0
                         
-                        # ログファイルの新しい部分を読み込む
                         with open(self.log_file_path, 'r', encoding='utf-8', errors='ignore') as f:
                             f.seek(self.last_log_position)
                             new_lines = f.readlines()
                             if new_lines:
-                                # UIスレッドでログを更新
                                 for line in new_lines:
                                     self.root.after(0, lambda l=line: self.append_log_line(l))
                                 self.last_log_position = f.tell()
-                except Exception as e:
-                    # エラーは無視（ログファイルが存在しない場合など）
+                except Exception:
                     pass
                 
-                time.sleep(0.5)  # 0.5秒ごとにチェック
+                time.sleep(0.5)
         
         thread = threading.Thread(target=monitor, daemon=True)
         thread.start()
@@ -602,10 +546,39 @@ class CommandDialog:
         self.log_monitor_running = False
     
     def append_log_line(self, line: str):
-        """ログ行を追加"""
+        """ログ行を追加（カラー表示対応）"""
         self.log_text.config(state=tk.NORMAL)
-        self.log_text.insert(tk.END, line)
-        # 最大10000行に制限（メモリ節約）
+        
+        # タグを決定
+        tag = None
+        if '[ERROR]' in line or 'エラー' in line:
+            tag = 'ERROR'
+        elif '[WARN]' in line or '警告' in line:
+            tag = 'WARN'
+        elif '[SUCCESS]' in line or '✓' in line:
+            tag = 'SUCCESS'
+        elif '[INFO]' in line:
+            tag = 'INFO'
+        elif '[DEBUG]' in line or '[デバッグ]' in line:
+            tag = 'DEBUG'
+        elif '[AI]' in line:
+            tag = 'AI'
+        elif '[建築]' in line:
+            tag = '建築'
+        elif '[ボット]' in line:
+            tag = 'ボット'
+        elif '[GUI]' in line:
+            tag = 'GUI'
+        elif '<' in line and '>' in line:  # チャット形式
+            tag = 'チャット'
+        
+        # ログを追加
+        if tag:
+            self.log_text.insert(tk.END, line, tag)
+        else:
+            self.log_text.insert(tk.END, line)
+        
+        # 最大10000行に制限
         lines = self.log_text.get('1.0', tk.END).split('\n')
         if len(lines) > 10000:
             self.log_text.delete('1.0', f'{len(lines) - 10000}.0')
@@ -615,7 +588,6 @@ class CommandDialog:
     def check_processes(self):
         """プロセスの状態を確認（非同期）"""
         def check_in_thread():
-            """別スレッドでプロセス確認"""
             try:
                 if platform.system() == 'Windows':
                     result = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq node.exe'], 
@@ -626,7 +598,6 @@ class CommandDialog:
                                           capture_output=True, timeout=1)
                     node_running = result.returncode == 0
                 
-                # UI更新はメインスレッドで実行
                 current_status = self.bot_status_label.cget('text')
                 if node_running:
                     if current_status != '状態: 実行中':
@@ -641,30 +612,68 @@ class CommandDialog:
                         self.root.after(0, lambda: self.bot_start_button.config(state=tk.NORMAL))
                         self.root.after(0, lambda: self.bot_stop_button.config(state=tk.DISABLED))
             except Exception:
-                # エラーは無視
                 pass
             
-            # 5秒後に再確認（間隔を長く）
             self.root.after(5000, lambda: threading.Thread(target=check_in_thread, daemon=True).start())
         
-        def check():
-            # 別スレッドで実行
-            threading.Thread(target=check_in_thread, daemon=True).start()
-        
-        check()
+        threading.Thread(target=check_in_thread, daemon=True).start()
     
-    def update_history_list(self):
-        """履歴リストを更新"""
-        self.history_listbox.delete(0, tk.END)
+    def check_activity(self):
+        """Botの現在の活動状況を確認"""
+        def check_in_thread():
+            try:
+                response = requests.get(f'{self.bot_url}/status', timeout=1)
+                if response.status_code == 200:
+                    data = response.json()
+                    activity = data.get('currentActivity')
+                    
+                    # 活動状況を更新
+                    if activity != self.current_activity:
+                        self.current_activity = activity
+                        self.root.after(0, lambda: self.update_activity_display(activity))
+            except:
+                # エラー時は活動状況をクリア
+                if self.current_activity is not None:
+                    self.current_activity = None
+                    self.root.after(0, lambda: self.update_activity_display(None))
+            
+            # 2秒後に再確認
+            self.root.after(2000, lambda: threading.Thread(target=check_in_thread, daemon=True).start())
         
-        # 最近使用した順にソート
-        sorted_history = sorted(self.command_history, 
-                              key=lambda x: x.get('lastUsed', ''), 
-                              reverse=True)
+        threading.Thread(target=check_in_thread, daemon=True).start()
+    
+    def update_activity_display(self, activity):
+        """活動状況表示を更新"""
+        self.activity_text.config(state=tk.NORMAL)
+        self.activity_text.delete('1.0', tk.END)
         
-        for item in sorted_history[:50]:  # 最大50件表示
-            command = item.get('command', '')
-            self.history_listbox.insert(tk.END, command)
+        if activity:
+            task = activity.get('task', '')
+            is_idle = activity.get('isIdle', True)
+            
+            if not is_idle and task:
+                # タスクの詳細を表示
+                if 'craft' in task.lower() or '作成' in task:
+                    # 道具作成の場合
+                    self.activity_text.insert(tk.END, f'現在の活動: 道具を作成中\n')
+                    self.activity_text.insert(tk.END, f'タスク: {task}\n')
+                    # TODO: 材料情報を取得して表示
+                elif 'collect' in task.lower() or '収集' in task:
+                    # 材料収集の場合
+                    self.activity_text.insert(tk.END, f'現在の活動: 材料を収集中\n')
+                    self.activity_text.insert(tk.END, f'タスク: {task}\n')
+                elif 'build' in task.lower() or '建築' in task:
+                    # 建築の場合
+                    self.activity_text.insert(tk.END, f'現在の活動: 建築中\n')
+                    self.activity_text.insert(tk.END, f'タスク: {task}\n')
+                else:
+                    self.activity_text.insert(tk.END, f'現在の活動: {task}\n')
+            else:
+                self.activity_text.insert(tk.END, '現在の活動: アイドル状態（待機中）\n')
+        else:
+            self.activity_text.insert(tk.END, '現在の活動: 情報取得中...\n')
+        
+        self.activity_text.config(state=tk.DISABLED)
     
     def send_command(self):
         """コマンドを送信"""
@@ -710,7 +719,6 @@ class CommandDialog:
         if messagebox.askyesno('確認', '本当に履歴をクリアしますか？'):
             self.command_history = []
             self.save_history()
-            self.update_history_list()
             self.update_command_combo()
             self.log_message('履歴をクリアしました')
     
@@ -720,80 +728,61 @@ class CommandDialog:
         log_entry = f'[GUI] [{timestamp}] {message}\n'
         
         self.log_text.config(state=tk.NORMAL)
-        self.log_text.insert(tk.END, log_entry)
+        self.log_text.insert(tk.END, log_entry, 'GUI')
         self.log_text.see(tk.END)
         self.log_text.config(state=tk.DISABLED)
     
     def check_server_status(self):
         """サーバーの状態を確認（非同期）"""
         def check_in_thread():
-            """別スレッドでサーバー状態確認"""
             try:
                 server_config = self.config.get('server', {})
                 host = server_config.get('host', 'localhost')
                 port = server_config.get('port', 25565)
                 
-                # ソケット接続を試行してサーバーが起動しているか確認
                 sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(0.5)  # タイムアウトを短く（0.5秒）
+                sock.settimeout(0.5)
                 
                 try:
                     result = sock.connect_ex((host, port))
                     sock.close()
                     
-                    # UI更新はメインスレッドで実行
                     current_status = self.server_status_label.cget('text')
                     if result == 0:
-                        # 接続成功 = サーバー起動中
-                        if current_status != '状態: 起動中':
-                            self.root.after(0, lambda: self.server_status_label.config(text='状態: 起動中', foreground='green'))
+                        if '起動中' not in current_status:
+                            self.root.after(0, lambda: self.server_status_label.config(text='サーバー: 起動中', foreground='green'))
                     else:
-                        # 接続失敗 = サーバー停止中
-                        if current_status != '状態: 停止中':
-                            self.root.after(0, lambda: self.server_status_label.config(text='状態: 停止中', foreground='red'))
+                        if '停止中' not in current_status:
+                            self.root.after(0, lambda: self.server_status_label.config(text='サーバー: 停止中', foreground='red'))
                 except Exception:
                     sock.close()
                     current_status = self.server_status_label.cget('text')
-                    if current_status != '状態: 停止中':
-                        self.root.after(0, lambda: self.server_status_label.config(text='状態: 停止中', foreground='red'))
+                    if '停止中' not in current_status:
+                        self.root.after(0, lambda: self.server_status_label.config(text='サーバー: 停止中', foreground='red'))
             except Exception:
-                # エラー時は状態を変更しない（前回の状態を維持）
                 pass
             
-            # 5秒後に再確認（間隔を長く）
             self.root.after(5000, lambda: threading.Thread(target=check_in_thread, daemon=True).start())
         
-        def check():
-            # 別スレッドで実行
-            threading.Thread(target=check_in_thread, daemon=True).start()
-        
-        check()
+        threading.Thread(target=check_in_thread, daemon=True).start()
     
     def check_status(self):
         """Botのステータスを確認（非同期）"""
         def check_in_thread():
-            """別スレッドでBot状態確認"""
             try:
-                response = requests.get(f'{self.bot_url}/status', timeout=1)  # タイムアウトを短く
+                response = requests.get(f'{self.bot_url}/status', timeout=1)
                 if response.status_code == 200:
                     data = response.json()
                     status_text = f"接続中 - Bot: {data.get('bot', 'unknown')}"
-                    # UI更新はメインスレッドで実行
                     self.root.after(0, lambda: self.status_label.config(text=status_text, foreground='green'))
                 else:
                     self.root.after(0, lambda: self.status_label.config(text='接続エラー', foreground='red'))
             except:
-                # エラー時は状態を変更しない（前回の状態を維持）
                 pass
             
-            # 10秒後に再確認（間隔を長く）
             self.root.after(10000, lambda: threading.Thread(target=check_in_thread, daemon=True).start())
         
-        def check():
-            # 別スレッドで実行
-            threading.Thread(target=check_in_thread, daemon=True).start()
-        
-        check()
+        threading.Thread(target=check_in_thread, daemon=True).start()
     
     def on_closing(self):
         """ウィンドウを閉じる時の処理"""
