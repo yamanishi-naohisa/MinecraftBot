@@ -41,7 +41,7 @@ command:
 
 # クライアント自動起動設定
 client:
-  autoLaunch: false  # クライアントを自動起動するか
+  autoLaunch: true  # クライアントを自動起動するか
   launchMethod: "launcher"  # "launcher" または "direct"
   launcherPath: null  # Minecraft Launcherのパス（nullの場合は自動検出を試行）
   # 直接起動の場合（通常は使用しない）
