@@ -263,8 +263,75 @@ class CommandDialog:
         self.log_text.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         self.log_text.config(state=tk.DISABLED)
     
+    def is_server_running(self) -> bool:
+        """サーバーが起動しているか確認"""
+        try:
+            server_config = self.config.get('server', {})
+            host = server_config.get('host', 'localhost')
+            port = server_config.get('port', 25565)
+            
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(0.5)
+            result = sock.connect_ex((host, port))
+            sock.close()
+            return result == 0
+        except Exception:
+            return False
+    
+    def start_server(self, callback=None):
+        """サーバーを起動"""
+        def start_in_thread():
+            try:
+                self.root.after(0, lambda: self.log_message('サーバーを起動中...'))
+                start_server_js = os.path.join(self.project_dir, 'start-server.js')
+                
+                if not os.path.exists(start_server_js):
+                    self.root.after(0, lambda: self.log_message('警告: start-server.jsが見つかりません。サーバーを手動で起動してください。'))
+                    if callback:
+                        self.root.after(0, lambda: callback(False))
+                    return False
+                
+                # Node.jsでサーバー起動スクリプトを実行
+                if platform.system() == 'Windows':
+                    # サーバーは別ウィンドウで起動（ログを確認できるように）
+                    subprocess.Popen(
+                        ['cmd', '/c', 'start', 'cmd', '/k', 'node', 'start-server.js'],
+                        cwd=self.project_dir,
+                        creationflags=subprocess.CREATE_NEW_CONSOLE
+                    )
+                else:
+                    subprocess.Popen(
+                        ['node', 'start-server.js'],
+                        cwd=self.project_dir
+                    )
+                
+                # サーバーが起動するまで待機（最大60秒）
+                self.root.after(0, lambda: self.log_message('サーバーの起動を待機中...'))
+                import time
+                for i in range(60):  # 最大60秒待機
+                    time.sleep(1)
+                    if self.is_server_running():
+                        self.root.after(0, lambda: self.log_message('✓ サーバーが起動しました'))
+                        if callback:
+                            self.root.after(0, lambda: callback(True))
+                        return True
+                
+                self.root.after(0, lambda: self.log_message('警告: サーバーの起動がタイムアウトしました（60秒）'))
+                if callback:
+                    self.root.after(0, lambda: callback(False))
+                return False
+            except Exception as e:
+                self.root.after(0, lambda: self.log_message(f'サーバー起動エラー: {e}'))
+                if callback:
+                    self.root.after(0, lambda: callback(False))
+                return False
+        
+        thread = threading.Thread(target=start_in_thread, daemon=True)
+        thread.start()
+        return thread
+    
     def start_bot(self):
-        """Botを起動"""
+        """Botを起動（サーバーが起動していない場合は自動起動）"""
         if self.bot_process and self.bot_process.poll() is None:
             messagebox.showinfo('情報', 'Botは既に起動しています')
             return
@@ -281,6 +348,28 @@ class CommandDialog:
             if not os.path.exists(package_json):
                 raise Exception(f'package.jsonが見つかりません: {package_json}')
             
+            # サーバーが起動しているか確認
+            def check_and_start():
+                if not self.is_server_running():
+                    self.root.after(0, lambda: self.log_message('サーバーが起動していません。サーバーを起動します...'))
+                    # サーバー起動（コールバックでBot起動）
+                    self.start_server(callback=lambda success: self.root.after(0, self._start_bot_process))
+                else:
+                    # サーバーが既に起動している場合はすぐにBotを起動
+                    self.root.after(0, self._start_bot_process)
+            
+            # 別スレッドでサーバー確認と起動
+            threading.Thread(target=check_and_start, daemon=True).start()
+            
+        except Exception as e:
+            messagebox.showerror('エラー', f'Bot起動エラー: {e}')
+            self.bot_start_button.config(state=tk.NORMAL)
+            self.bot_status_label.config(text='状態: 起動失敗', foreground='red')
+            self.log_message(f'Bot起動エラー: {e}')
+    
+    def _start_bot_process(self):
+        """Botプロセスを実際に起動"""
+        try:
             # npm startを実行
             if platform.system() == 'Windows':
                 # Windowsの場合、新しいコンソールウィンドウで実行
