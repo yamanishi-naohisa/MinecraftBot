@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import List, Dict, Optional
 import platform
 import socket
+import time
 
 class CommandDialog:
     def __init__(self, bot_url='http://localhost:3000', project_dir=None):
@@ -42,11 +43,17 @@ class CommandDialog:
         
         self.history_file = os.path.join(self.project_dir, 'command_history.json')
         self.config_file = os.path.join(self.project_dir, 'config.yaml')
+        self.log_dir = os.path.join(self.project_dir, 'logs')
         self.command_history = self.load_history()
         self.config = self.load_config()
         
         # プロセス管理
         self.bot_process = None
+        
+        # ログ監視用
+        self.log_file_path = None
+        self.last_log_position = 0
+        self.log_monitor_running = False
         
         # プロジェクトディレクトリをログに出力
         print(f'プロジェクトディレクトリ: {self.project_dir}')
@@ -54,7 +61,7 @@ class CommandDialog:
         # GUIの初期化
         self.root = tk.Tk()
         self.root.title('Minecraft Bot コントロールパネル')
-        self.root.geometry('1000x700')
+        self.root.geometry('1200x800')
         self.root.resizable(True, True)
         
         # 終了時の処理
@@ -62,11 +69,15 @@ class CommandDialog:
         
         self.setup_ui()
         self.update_history_list()
+        self.update_command_combo()
         
         # 定期的にステータスを確認
         self.check_status()
         self.check_server_status()
         self.check_processes()
+        
+        # ログファイル監視を開始
+        self.start_log_monitor()
         
     def load_config(self) -> dict:
         """config.yamlを読み込み"""
@@ -129,6 +140,7 @@ class CommandDialog:
         
         self.save_history()
         self.update_history_list()
+        self.update_command_combo()
     
     def setup_ui(self):
         """UIをセットアップ"""
@@ -138,18 +150,21 @@ class CommandDialog:
         
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
+        main_frame.columnconfigure(0, weight=1)
         main_frame.columnconfigure(1, weight=1)
         main_frame.rowconfigure(1, weight=1)
+        main_frame.rowconfigure(2, weight=1)
         
         # タイトル
         title_label = ttk.Label(main_frame, text='Minecraft Bot コントロールパネル', 
                                font=('Arial', 18, 'bold'))
         title_label.grid(row=0, column=0, columnspan=2, pady=(0, 15))
         
-        # 左側: コントロールパネル
+        # 左側: コントロールパネル（1:1の比率）
         left_frame = ttk.LabelFrame(main_frame, text='コントロール', padding="15")
         left_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), padx=(0, 5))
         left_frame.columnconfigure(0, weight=1)
+        left_frame.rowconfigure(4, weight=1)
         
         # Bot起動/停止ボタン
         bot_frame = ttk.LabelFrame(left_frame, text='Bot管理', padding="10")
@@ -176,32 +191,29 @@ class CommandDialog:
         self.server_status_label = ttk.Label(server_frame, text='状態: 確認中...', foreground='blue')
         self.server_status_label.grid(row=0, column=0, sticky=tk.W)
         
-        # コマンド入力
+        # コマンド入力（ComboBox形式）
         command_frame = ttk.LabelFrame(left_frame, text='コマンド入力', padding="10")
         command_frame.grid(row=2, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
         command_frame.columnconfigure(0, weight=1)
-        command_frame.rowconfigure(1, weight=1)
         
         ttk.Label(command_frame, text='コマンド:').grid(row=0, column=0, sticky=tk.W, pady=(0, 5))
         
-        # コマンド入力テキストボックス（複数行対応、大きくする）
-        command_text_frame = ttk.Frame(command_frame)
-        command_text_frame.grid(row=1, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(0, 5))
-        command_text_frame.columnconfigure(0, weight=1)
-        command_text_frame.rowconfigure(0, weight=1)
+        # ComboBox（編集可能、履歴から選択可能）
+        self.command_combo = ttk.Combobox(command_frame, font=('Consolas', 11), 
+                                          state='normal', width=50)
+        self.command_combo.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 5))
         
-        command_scrollbar = ttk.Scrollbar(command_text_frame)
-        command_scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
+        # Enterキーで送信
+        self.command_combo.bind('<Return>', lambda e: self.send_command())
+        # フォーカス時にIMEを有効化（Windows）
+        if platform.system() == 'Windows':
+            try:
+                # IMEを有効化するための設定
+                self.command_combo.bind('<FocusIn>', self._enable_ime)
+            except:
+                pass
         
-        self.command_entry = tk.Text(command_text_frame, height=5, font=('Consolas', 10),
-                                     yscrollcommand=command_scrollbar.set, wrap=tk.WORD)
-        self.command_entry.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        command_scrollbar.config(command=self.command_entry.yview)
-        
-        # Ctrl+Enterで送信
-        self.command_entry.bind('<Control-Return>', lambda e: self.send_command())
-        
-        send_button = ttk.Button(command_frame, text='送信 (Ctrl+Enter)', command=self.send_command)
+        send_button = ttk.Button(command_frame, text='送信 (Enter)', command=self.send_command)
         send_button.grid(row=2, column=0, pady=(0, 5))
         
         # 履歴クリアボタン
@@ -221,16 +233,16 @@ class CommandDialog:
         status_frame = ttk.LabelFrame(left_frame, text='接続ステータス', padding="10")
         status_frame.grid(row=4, column=0, sticky=(tk.W, tk.E))
         
-        self.status_label = ttk.Label(status_frame, text='接続中...', foreground='blue')
-        self.status_label.grid(row=0, column=0, sticky=tk.W)
+        self.status_label = ttk.Label(status_frame, text='接続中...', foreground='blue', width=40, anchor=tk.W)
+        self.status_label.grid(row=0, column=0, sticky=(tk.W, tk.E))
         
-        # 右側: 履歴
+        # 右側: 履歴（1:1の比率）
         right_frame = ttk.LabelFrame(main_frame, text='コマンド履歴（最近使用したものが上）', padding="10")
-        right_frame.grid(row=1, column=1, sticky=(tk.W, tk.E, tk.N, tk.S))
+        right_frame.grid(row=1, column=1, sticky=(tk.W, tk.E, tk.N, tk.S), padx=(5, 0))
         right_frame.columnconfigure(0, weight=1)
         right_frame.rowconfigure(0, weight=1)
         
-        # 履歴リスト
+        # 履歴リスト（表示のみ）
         history_frame = ttk.Frame(right_frame)
         history_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         history_frame.columnconfigure(0, weight=1)
@@ -243,25 +255,54 @@ class CommandDialog:
         self.history_listbox = tk.Listbox(history_frame, yscrollcommand=scrollbar.set, 
                                           selectmode=tk.SINGLE, font=('Consolas', 10))
         self.history_listbox.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        self.history_listbox.bind('<Double-Button-1>', lambda e: self.select_from_history())
-        self.history_listbox.bind('<Return>', lambda e: self.select_from_history())
+        # 表示のみ（選択しても何もしない）
         
         scrollbar.config(command=self.history_listbox.yview)
         
-        # 履歴選択ボタン
-        select_button = ttk.Button(right_frame, text='選択したコマンドを実行', 
-                                  command=self.select_from_history)
-        select_button.grid(row=1, column=0, pady=(10, 0))
+        # ログ表示エリア（全幅）
+        log_display_frame = ttk.LabelFrame(main_frame, text='Botログ（すべての状況）', padding="10")
+        log_display_frame.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(10, 0))
+        log_display_frame.columnconfigure(0, weight=1)
+        log_display_frame.rowconfigure(0, weight=1)
         
-        # ログ表示エリア
-        log_frame = ttk.LabelFrame(main_frame, text='ログ', padding="10")
-        log_frame.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(10, 0))
-        log_frame.columnconfigure(0, weight=1)
-        log_frame.rowconfigure(0, weight=1)
-        
-        self.log_text = scrolledtext.ScrolledText(log_frame, height=10, font=('Consolas', 9))
+        self.log_text = scrolledtext.ScrolledText(log_display_frame, height=15, font=('Consolas', 9))
         self.log_text.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         self.log_text.config(state=tk.DISABLED)
+    
+    def _enable_ime(self, event):
+        """IMEを有効化（Windows用）"""
+        try:
+            # WindowsでIMEを有効化するための処理
+            # 実際のIME制御はOSレベルで行われるため、ここではフォーカスを確保
+            event.widget.focus_set()
+        except:
+            pass
+    
+    def update_command_combo(self):
+        """ComboBoxの履歴を更新"""
+        # 最近使用した順にソート
+        sorted_history = sorted(self.command_history, 
+                              key=lambda x: x.get('lastUsed', ''), 
+                              reverse=True)
+        
+        commands = [item.get('command', '') for item in sorted_history[:50]]
+        self.command_combo['values'] = commands
+    
+    def select_from_history(self):
+        """履歴から選択したコマンドをComboBoxに設定"""
+        selection = self.history_listbox.curselection()
+        if not selection:
+            return
+        
+        index = selection[0]
+        sorted_history = sorted(self.command_history, 
+                              key=lambda x: x.get('lastUsed', ''), 
+                              reverse=True)
+        
+        if index < len(sorted_history):
+            command = sorted_history[index].get('command', '')
+            self.command_combo.set(command)
+            self.command_combo.focus_set()
     
     def is_server_running(self) -> bool:
         """サーバーが起動しているか確認"""
@@ -405,6 +446,9 @@ class CommandDialog:
             self.log_message(f'Bot起動コマンドを実行しました (作業ディレクトリ: {self.project_dir})')
             self.log_message('新しいコンソールウィンドウでBotが起動します')
             
+            # ログファイル監視を開始
+            self.start_log_monitor()
+            
         except Exception as e:
             messagebox.showerror('エラー', f'Bot起動エラー: {e}')
             self.bot_start_button.config(state=tk.NORMAL)
@@ -457,23 +501,25 @@ class CommandDialog:
                 self.bot_stop_button.config(state=tk.DISABLED)
                 self.bot_status_label.config(text='状態: 停止', foreground='gray')
                 self.log_message('Botを停止しました')
+                
+                # ログ監視を停止
+                self.stop_log_monitor()
         except Exception as e:
             messagebox.showerror('エラー', f'Bot停止エラー: {e}')
             self.log_message(f'Bot停止エラー: {e}')
     
     def open_log_file(self):
         """ログファイルを開く"""
-        log_dir = os.path.join(self.project_dir, 'logs')
-        if not os.path.exists(log_dir):
+        if not os.path.exists(self.log_dir):
             messagebox.showinfo('情報', 'ログディレクトリが存在しません')
             return
         
         # 最新のログファイルを探す
         log_files = []
-        if os.path.exists(log_dir):
-            for file in os.listdir(log_dir):
+        if os.path.exists(self.log_dir):
+            for file in os.listdir(self.log_dir):
                 if file.endswith('.log'):
-                    file_path = os.path.join(log_dir, file)
+                    file_path = os.path.join(self.log_dir, file)
                     log_files.append((os.path.getmtime(file_path), file_path))
         
         if not log_files:
@@ -495,6 +541,76 @@ class CommandDialog:
         except Exception as e:
             messagebox.showerror('エラー', f'ログファイルを開けませんでした: {e}')
             self.log_message(f'ログファイルを開くエラー: {e}')
+    
+    def find_latest_log_file(self):
+        """最新のログファイルを探す"""
+        if not os.path.exists(self.log_dir):
+            return None
+        
+        log_files = []
+        for file in os.listdir(self.log_dir):
+            if file.endswith('.log'):
+                file_path = os.path.join(self.log_dir, file)
+                log_files.append((os.path.getmtime(file_path), file_path))
+        
+        if not log_files:
+            return None
+        
+        return max(log_files, key=lambda x: x[0])[1]
+    
+    def start_log_monitor(self):
+        """ログファイル監視を開始"""
+        if self.log_monitor_running:
+            return
+        
+        self.log_monitor_running = True
+        self.log_file_path = self.find_latest_log_file()
+        if self.log_file_path:
+            self.last_log_position = os.path.getsize(self.log_file_path)
+        
+        def monitor():
+            while self.log_monitor_running:
+                try:
+                    # 最新のログファイルを再検索（新しいファイルが作成された場合）
+                    latest_log = self.find_latest_log_file()
+                    if latest_log:
+                        if latest_log != self.log_file_path:
+                            # 新しいログファイルが見つかった
+                            self.log_file_path = latest_log
+                            self.last_log_position = 0
+                        
+                        # ログファイルの新しい部分を読み込む
+                        with open(self.log_file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                            f.seek(self.last_log_position)
+                            new_lines = f.readlines()
+                            if new_lines:
+                                # UIスレッドでログを更新
+                                for line in new_lines:
+                                    self.root.after(0, lambda l=line: self.append_log_line(l))
+                                self.last_log_position = f.tell()
+                except Exception as e:
+                    # エラーは無視（ログファイルが存在しない場合など）
+                    pass
+                
+                time.sleep(0.5)  # 0.5秒ごとにチェック
+        
+        thread = threading.Thread(target=monitor, daemon=True)
+        thread.start()
+    
+    def stop_log_monitor(self):
+        """ログファイル監視を停止"""
+        self.log_monitor_running = False
+    
+    def append_log_line(self, line: str):
+        """ログ行を追加"""
+        self.log_text.config(state=tk.NORMAL)
+        self.log_text.insert(tk.END, line)
+        # 最大10000行に制限（メモリ節約）
+        lines = self.log_text.get('1.0', tk.END).split('\n')
+        if len(lines) > 10000:
+            self.log_text.delete('1.0', f'{len(lines) - 10000}.0')
+        self.log_text.see(tk.END)
+        self.log_text.config(state=tk.DISABLED)
     
     def check_processes(self):
         """プロセスの状態を確認（非同期）"""
@@ -548,42 +664,11 @@ class CommandDialog:
         
         for item in sorted_history[:50]:  # 最大50件表示
             command = item.get('command', '')
-            use_count = item.get('useCount', 1)
-            last_used = item.get('lastUsed', '')
-            
-            if last_used:
-                try:
-                    dt = datetime.fromisoformat(last_used.replace('Z', '+00:00'))
-                    last_used_str = dt.strftime('%Y/%m/%d %H:%M')
-                except:
-                    last_used_str = last_used
-            else:
-                last_used_str = '未使用'
-            
-            display_text = f"{command[:40]:<40} (使用: {use_count}回, 最終: {last_used_str})"
-            self.history_listbox.insert(tk.END, display_text)
-    
-    def select_from_history(self):
-        """履歴から選択したコマンドを実行"""
-        selection = self.history_listbox.curselection()
-        if not selection:
-            messagebox.showinfo('情報', '履歴からコマンドを選択してください')
-            return
-        
-        index = selection[0]
-        sorted_history = sorted(self.command_history, 
-                              key=lambda x: x.get('lastUsed', ''), 
-                              reverse=True)
-        
-        if index < len(sorted_history):
-            command = sorted_history[index].get('command', '')
-            self.command_entry.delete('1.0', tk.END)
-            self.command_entry.insert('1.0', command)
-            self.send_command()
+            self.history_listbox.insert(tk.END, command)
     
     def send_command(self):
         """コマンドを送信"""
-        command = self.command_entry.get('1.0', tk.END).strip()
+        command = self.command_combo.get().strip()
         if not command:
             messagebox.showwarning('警告', 'コマンドを入力してください')
             return
@@ -597,7 +682,7 @@ class CommandDialog:
         thread.start()
         
         # 入力欄をクリア
-        self.command_entry.delete('1.0', tk.END)
+        self.command_combo.set('')
         self.log_message(f'コマンド送信: {command}')
     
     def _send_command_thread(self, command: str):
@@ -626,12 +711,13 @@ class CommandDialog:
             self.command_history = []
             self.save_history()
             self.update_history_list()
+            self.update_command_combo()
             self.log_message('履歴をクリアしました')
     
     def log_message(self, message: str):
-        """ログにメッセージを追加"""
+        """ログにメッセージを追加（GUI操作用）"""
         timestamp = datetime.now().strftime('%Y/%m/%d %H:%M:%S')
-        log_entry = f'[{timestamp}] {message}\n'
+        log_entry = f'[GUI] [{timestamp}] {message}\n'
         
         self.log_text.config(state=tk.NORMAL)
         self.log_text.insert(tk.END, log_entry)
@@ -714,6 +800,7 @@ class CommandDialog:
         if self.bot_process and self.bot_process.poll() is None:
             if messagebox.askyesno('確認', 'Botが実行中です。終了しますか？'):
                 self.stop_bot()
+        self.stop_log_monitor()
         self.root.destroy()
     
     def run(self):
