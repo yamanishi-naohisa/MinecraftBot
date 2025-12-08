@@ -1,0 +1,29 @@
+server:
+  host: "localhost"
+  port: 25565
+  version: "1.21.4"
+
+bot:
+  username: "BuildingBot"
+  viewDistance: 8
+
+ai:
+  provider: "openai"  # openai | anthropic | local
+  apiKey: "${OPENAI_API_KEY}"
+  model: "gpt-4"
+  temperature: 0.7
+  maxTokens: 2000
+
+building:
+  maxSize: 100  # 最大ブロック数
+  allowedAreas:
+    - { x1: 0, z1: 0, x2: 100, z2: 100 }
+  defaultMaterials:
+    - "oak_planks"
+    - "stone"
+    - "glass"
+
+chat:
+  mentionKeywords: ["@bot", "bot", "建築"]
+  responseEnabled: true
+
