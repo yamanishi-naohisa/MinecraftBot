@@ -34,6 +34,16 @@ chat:
   mentionKeywords: ["@bot", "bot", "建築"]
   responseEnabled: true
 
+# コマンド入力モード設定
+# COMMAND_MODE環境変数で設定可能: 'console', 'file', 'http', 'none'
+# console: コマンドラインから直接入力
+# file: commands.txtファイルを監視
+# http: HTTPサーバーでREST APIを提供
+# none: チャットのみ使用（デフォルト）
+command:
+  mode: "none"  # console | file | http | none
+  httpPort: 3000  # HTTPモードの場合のポート番号
+
 # クライアント自動起動設定
 client:
   autoLaunch: false  # クライアントを自動起動するか

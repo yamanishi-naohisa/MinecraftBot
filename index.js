@@ -13,6 +13,7 @@ const SurvivalManager = require('./src/utils/SurvivalManager');
 const TeleportManager = require('./src/utils/TeleportManager');
 const ItemCollectionManager = require('./src/utils/ItemCollectionManager');
 const UserConfirmation = require('./src/utils/UserConfirmation');
+const CommandHandler = require('./src/handlers/CommandHandler');
 
 class MinecraftBuildingBot {
   constructor() {
@@ -27,6 +28,7 @@ class MinecraftBuildingBot {
     this.inventoryManager = null;
     this.buildingExecutor = null;
     this.userConfirmation = null;
+    this.commandHandler = null;
     this.bot = null;
     this.logger = new Logger();
     // ボットの状態管理
@@ -82,12 +84,34 @@ class MinecraftBuildingBot {
       // イベントリスナーの設定
       this.setupEventListeners();
       
+      // コマンドハンドラを初期化
+      this.commandHandler = new CommandHandler(this.bot, this.logger);
+      
+      // コマンドイベントをリッスン
+      this.bot.on('command', async (data) => {
+        await this.handleBuildingInstruction(data);
+      });
+      
+      // コマンド入力モードを開始（設定に応じて）
+      const commandMode = process.env.COMMAND_MODE || 'none'; // 'console', 'file', 'http', 'none'
+      if (commandMode === 'console') {
+        this.commandHandler.startCommandLineMode();
+      } else if (commandMode === 'file') {
+        this.commandHandler.startFileWatchMode();
+      } else if (commandMode === 'http') {
+        const port = parseInt(process.env.HTTP_PORT || '3000');
+        this.commandHandler.startHttpServerMode(port);
+      }
+      
       // 自動追従機能を開始
       this.startAutoFollow();
       
       this.logger.success('=== 初期化完了 ===');
       this.logger.info(`ボット名: ${this.bot.username}`);
       this.logger.info(`サーバー: ${config.server.host}:${config.server.port}`);
+      if (commandMode !== 'none') {
+        this.logger.info(`コマンドモード: ${commandMode}`);
+      }
       
     } catch (error) {
       this.logger.error('初期化エラー:', error);
