@@ -370,42 +370,93 @@ class CommandDialog:
             self.log_message('Minecraftクライアントを起動中...')
             
             if launch_method == 'launcher':
-                if not launcher_path:
-                    # デフォルトのパスを試行
+                # 設定されたパスを確認
+                if launcher_path and launcher_path.lower() != 'null':
+                    # パスが存在するか確認
+                    if not os.path.exists(launcher_path):
+                        self.log_message(f'警告: 設定されたパスが存在しません: {launcher_path}')
+                        launcher_path = None
+                    elif os.path.isdir(launcher_path):
+                        # ディレクトリの場合は実行ファイルではない
+                        self.log_message(f'警告: 設定されたパスはディレクトリです: {launcher_path}')
+                        launcher_path = None
+                    elif not launcher_path.lower().endswith(('.exe', '.lnk', '.bat', '.cmd')):
+                        # 実行ファイルでない可能性
+                        self.log_message(f'警告: 設定されたパスが実行ファイルではない可能性があります: {launcher_path}')
+                
+                # デフォルトのパスを試行
+                if not launcher_path or launcher_path.lower() == 'null':
                     default_paths = []
                     if platform.system() == 'Windows':
                         appdata = os.environ.get('APPDATA', '')
                         localappdata = os.environ.get('LOCALAPPDATA', '')
+                        program_files = os.environ.get('ProgramFiles', 'C:\\Program Files')
+                        program_files_x86 = os.environ.get('ProgramFiles(x86)', 'C:\\Program Files (x86)')
+                        
                         default_paths = [
+                            os.path.join(localappdata, 'Programs', 'launcher', 'Minecraft.exe'),
+                            os.path.join(program_files, 'Minecraft Launcher', 'MinecraftLauncher.exe'),
+                            os.path.join(program_files_x86, 'Minecraft Launcher', 'MinecraftLauncher.exe'),
                             os.path.join(appdata, 'Microsoft', 'Windows', 'Start Menu', 
                                         'Programs', 'Minecraft Launcher.lnk'),
-                            os.path.join(localappdata, 'Programs', 'launcher', 'Minecraft.exe'),
+                            'C:\\Program Files\\Minecraft Launcher\\MinecraftLauncher.exe',
                             'C:\\Program Files (x86)\\Minecraft Launcher\\MinecraftLauncher.exe',
-                            'C:\\Program Files\\Minecraft Launcher\\MinecraftLauncher.exe'
+                            'C:\\Users\\' + os.environ.get('USERNAME', '') + '\\AppData\\Local\\Programs\\launcher\\Minecraft.exe'
                         ]
                     
-                    launcher_path = None
+                    self.log_message('Minecraft Launcherを自動検出中...')
                     for path in default_paths:
                         if os.path.exists(path):
                             launcher_path = path
+                            self.log_message(f'Minecraft Launcherを発見: {path}')
                             break
-                    
-                    if not launcher_path:
-                        messagebox.showerror('エラー', 
-                            'Minecraft Launcherが見つかりません。\n'
-                            'config.yamlのclient.launcherPathを設定してください。')
-                        return
+                
+                if not launcher_path or not os.path.exists(launcher_path):
+                    error_msg = (
+                        'Minecraft Launcherが見つかりません。\n\n'
+                        '以下のいずれかの方法で解決してください：\n'
+                        '1. config.yamlのclient.launcherPathに正しいパスを設定\n'
+                        '2. Minecraft Launcherをインストール\n\n'
+                        '一般的なパス:\n'
+                        '- C:\\Program Files\\Minecraft Launcher\\MinecraftLauncher.exe\n'
+                        '- C:\\Users\\[ユーザー名]\\AppData\\Local\\Programs\\launcher\\Minecraft.exe'
+                    )
+                    messagebox.showerror('エラー', error_msg)
+                    self.log_message('エラー: Minecraft Launcherが見つかりません')
+                    return
+                
+                # 実行ファイルかどうか確認
+                if os.path.isdir(launcher_path):
+                    messagebox.showerror('エラー', 
+                        f'設定されたパスはディレクトリです。実行ファイルを指定してください。\n\n'
+                        f'現在のパス: {launcher_path}')
+                    self.log_message(f'エラー: パスがディレクトリです: {launcher_path}')
+                    return
+                
+                self.log_message(f'Minecraft Launcherを起動: {launcher_path}')
                 
                 if platform.system() == 'Windows':
-                    self.client_process = subprocess.Popen(
-                        [launcher_path],
-                        creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
-                    )
+                    # Windowsの場合、新しいプロセスとして起動
+                    if launcher_path.lower().endswith('.lnk'):
+                        # ショートカットの場合は、startコマンドを使用
+                        self.client_process = subprocess.Popen(
+                            ['cmd', '/c', 'start', '', launcher_path],
+                            creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
+                        )
+                    else:
+                        # 実行ファイルの場合
+                        self.client_process = subprocess.Popen(
+                            [launcher_path],
+                            creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS,
+                            stdout=None,
+                            stderr=None,
+                            stdin=None
+                        )
                 else:
                     self.client_process = subprocess.Popen([launcher_path])
                 
                 self.client_status_label.config(text='状態: 起動中', foreground='green')
-                self.log_message(f'Minecraft Launcherを起動しました: {launcher_path}')
+                self.log_message(f'✓ Minecraft Launcherを起動しました: {launcher_path}')
                 
                 server_config = self.config.get('server', {})
                 server_address = f"{server_config.get('host', 'localhost')}:{server_config.get('port', 25565)}"
@@ -414,8 +465,11 @@ class CommandDialog:
                 messagebox.showinfo('情報', 'direct起動方法は現在サポートされていません')
                 
         except Exception as e:
-            messagebox.showerror('エラー', f'クライアント起動エラー: {e}')
-            self.log_message(f'クライアント起動エラー: {e}')
+            error_msg = f'クライアント起動エラー: {e}'
+            messagebox.showerror('エラー', error_msg)
+            self.log_message(f'✗ {error_msg}')
+            import traceback
+            self.log_message(f'詳細: {traceback.format_exc()}')
     
     def open_log_file(self):
         """ログファイルを開く"""
