@@ -34,11 +34,11 @@ class MinecraftBuildingBot {
    */
   async initialize() {
     try {
-      console.log('=== マインクラフトAI建築ボット 初期化中 ===');
+      this.logger.info('=== マインクラフトAI建築ボット 初期化中 ===');
       
       // 設定を読み込み
       const config = this.configManager.load();
-      console.log('✓ 設定ファイルを読み込みました');
+      this.logger.success('設定ファイルを読み込みました');
 
       // 接続管理を初期化
       this.connectionManager = new ConnectionManager(this.configManager);
@@ -47,7 +47,7 @@ class MinecraftBuildingBot {
       this.bot = await this.connectionManager.connect();
       
       // チャットハンドラーを初期化
-      this.chatHandler = new ChatHandler(this.bot, this.configManager);
+      this.chatHandler = new ChatHandler(this.bot, this.configManager, this.logger);
       
       // 生存管理を初期化
       this.survivalManager = new SurvivalManager(this.bot);
@@ -59,7 +59,7 @@ class MinecraftBuildingBot {
       this.itemCollectionManager = new ItemCollectionManager(this.bot);
       
       // AI統合を初期化
-      this.aiIntegration = new AIIntegration(this.configManager);
+      this.aiIntegration = new AIIntegration(this.configManager, this.logger);
       
       // 建築計画モジュールを初期化
       this.buildingPlanner = new BuildingPlanner(this.configManager);
@@ -70,12 +70,12 @@ class MinecraftBuildingBot {
       // 自動追従機能を開始
       this.startAutoFollow();
       
-      console.log('=== 初期化完了 ===');
-      console.log(`ボット名: ${this.bot.username}`);
-      console.log(`サーバー: ${config.server.host}:${config.server.port}`);
+      this.logger.success('=== 初期化完了 ===');
+      this.logger.info(`ボット名: ${this.bot.username}`);
+      this.logger.info(`サーバー: ${config.server.host}:${config.server.port}`);
       
     } catch (error) {
-      console.error('初期化エラー:', error);
+      this.logger.error('初期化エラー:', error);
       process.exit(1);
     }
   }
@@ -174,30 +174,30 @@ class MinecraftBuildingBot {
         if (result.isMentioned) {
           // 非同期処理なので、エラーが発生してもボットを切断しない
           this.handleBuildingInstruction(result).catch(error => {
-            console.error('建築指示処理エラー:', error.message);
+            this.logger.error('建築指示処理エラー:', error.message);
           });
         }
       } catch (error) {
-        console.error('チャットイベント処理エラー:', error.message);
-        console.error('エラースタック:', error.stack);
+        this.logger.error('チャットイベント処理エラー:', error.message);
+        this.logger.error('エラースタック:', error.stack);
         // エラーが発生してもボットを切断しない
       }
     });
 
     // エラーイベント
     this.bot.on('error', (err) => {
-      console.error('ボットエラー:', err.message || err);
+      this.logger.error('ボットエラー:', err.message || err);
       // エラーが発生しても自動再接続を試行しない（手動で再接続）
     });
 
     // 終了イベント
     process.on('SIGINT', () => {
-      console.log('\n終了シグナルを受信しました。ボットを切断します...');
+      this.logger.info('\n終了シグナルを受信しました。ボットを切断します...');
       this.shutdown();
     });
 
     process.on('SIGTERM', () => {
-      console.log('\n終了シグナルを受信しました。ボットを切断します...');
+      this.logger.info('\n終了シグナルを受信しました。ボットを切断します...');
       this.shutdown();
     });
   }
@@ -352,32 +352,32 @@ class MinecraftBuildingBot {
       
       try {
         const responseMessage = `了解しました！「${instruction}」を建築計画を作成します。`;
-        console.log(`[デバッグ] 返信メッセージを送信: "${responseMessage}"`);
+        this.logger.debugLog(`返信メッセージを送信: "${responseMessage}"`);
         this.chatHandler.sendResponse(responseMessage);
         
         // AIコンテキストを構築
-        console.log(`[建築] AIコンテキストを構築中...`);
+        this.logger.building('AIコンテキストを構築中...');
         const context = this.aiIntegration.getContext(this.bot);
-        console.log(`[建築] コンテキスト構築完了: 位置(${context.botPosition.x}, ${context.botPosition.y}, ${context.botPosition.z})`);
+        this.logger.building(`コンテキスト構築完了: 位置(${context.botPosition.x}, ${context.botPosition.y}, ${context.botPosition.z})`);
         
         // AI APIを呼び出して建築計画を生成
-        console.log(`[建築] AIに建築計画を依頼中...`);
+        this.logger.building('AIに建築計画を依頼中...');
         const aiResponse = await this.aiIntegration.generateBuildingPlan(instruction, context);
-        console.log(`[建築] AIからの応答を受信しました`);
+        this.logger.building('AIからの応答を受信しました');
         
         // 建築計画を生成
-        console.log(`[建築] 建築計画を生成中...`);
+        this.logger.building('建築計画を生成中...');
         aiResponse.instruction = instruction; // 元の指示を保存
         const buildingPlan = this.buildingPlanner.plan(aiResponse, context);
-        console.log(`[建築] 建築計画を生成しました: ID=${buildingPlan.id}, ブロック数=${buildingPlan.blocks.length}`);
+        this.logger.building(`建築計画を生成しました: ID=${buildingPlan.id}, ブロック数=${buildingPlan.blocks.length}`);
         
         // 建築計画をログに出力（デバッグ用）
-        console.log(`[建築計画] タイプ: ${buildingPlan.buildingType}`);
-        console.log(`[建築計画] 寸法: ${buildingPlan.dimensions.width}x${buildingPlan.dimensions.height}x${buildingPlan.dimensions.depth}`);
-        console.log(`[建築計画] 使用材料タイプ: ${buildingPlan.materialTypes.join(', ')}`);
-        console.log(`[建築計画] 必要材料:`);
+        this.logger.info(`[建築計画] タイプ: ${buildingPlan.buildingType}`);
+        this.logger.info(`[建築計画] 寸法: ${buildingPlan.dimensions.width}x${buildingPlan.dimensions.height}x${buildingPlan.dimensions.depth}`);
+        this.logger.info(`[建築計画] 使用材料タイプ: ${buildingPlan.materialTypes.join(', ')}`);
+        this.logger.info(`[建築計画] 必要材料:`);
         buildingPlan.materials.forEach(req => {
-          console.log(`  - ${req.blockType}: ${req.quantity}個`);
+          this.logger.info(`  - ${req.blockType}: ${req.quantity}個`);
         });
         
         // 建築計画を保存（Phase 3で実行予定）
@@ -390,15 +390,15 @@ class MinecraftBuildingBot {
         this.isIdle = true;
         this.currentTask = null;
       } catch (error) {
-        console.error('建築指示処理エラー:', error.message);
-        console.error('エラースタック:', error.stack);
+        this.logger.error('建築指示処理エラー:', error.message);
+        this.logger.error('エラースタック:', error.stack);
         this.chatHandler.sendResponse(`申し訳ありません。建築計画の生成に失敗しました: ${error.message}`);
         this.isIdle = true;
         this.currentTask = null;
       }
     } catch (error) {
-      console.error('建築指示処理エラー:', error.message);
-      console.error('エラースタック:', error.stack);
+      this.logger.error('建築指示処理エラー:', error.message);
+      this.logger.error('エラースタック:', error.stack);
       // エラーが発生してもボットを切断しない
     }
   }
@@ -415,7 +415,7 @@ class MinecraftBuildingBot {
     // 自動追従を開始（2秒ごとにチェック、10ブロック以上離れたら追従）
     setTimeout(() => {
       this.teleportManager.startAutoFollow(isIdleCallback, null, 10, 2000);
-      console.log('[自動追従] 自動追従機能を有効化しました');
+      this.logger.info('[自動追従] 自動追従機能を有効化しました');
     }, 5000); // 初期化後5秒待ってから開始
   }
 
@@ -431,7 +431,7 @@ class MinecraftBuildingBot {
     if (this.connectionManager) {
       this.connectionManager.disconnect();
     }
-    console.log('ボットを終了しました');
+    this.logger.info('ボットを終了しました');
     process.exit(0);
   }
 }
@@ -440,6 +440,7 @@ class MinecraftBuildingBot {
 if (require.main === module) {
   const bot = new MinecraftBuildingBot();
   bot.initialize().catch(error => {
+    // loggerは初期化前なのでconsole.errorを使用
     console.error('致命的なエラー:', error);
     process.exit(1);
   });

@@ -39,8 +39,8 @@ class ItemCollectionManager {
       const blockTypes = this.blockFinder.getBlockTypesForItem(itemName);
       console.log(`[収集管理] 検索するブロックタイプ: ${blockTypes.join(', ')}`);
 
-      // ブロックを検索
-      const blocks = this.blockFinder.findBlocks(blockTypes, 32, quantity * 2);
+      // ブロックを検索（検索範囲を制限してメモリ使用量を削減）
+      const blocks = this.blockFinder.findBlocks(blockTypes, 16, quantity * 2);
       console.log(`[収集管理] 見つかったブロック数: ${blocks.length}`);
 
       if (blocks.length === 0) {

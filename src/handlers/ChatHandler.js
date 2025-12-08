@@ -1,7 +1,8 @@
 class ChatHandler {
-  constructor(bot, config) {
+  constructor(bot, config, logger = null) {
     this.bot = bot;
     this.config = config;
+    this.logger = logger;
     this.chatConfig = config.getSection('chat');
     this.botUsername = bot ? bot.username : '';
     this.mentionKeywords = this.chatConfig.mentionKeywords || ['@bot', 'bot'];
@@ -22,17 +23,34 @@ class ChatHandler {
       };
     }
 
-    console.log(`<${username}> ${message}`);
-    console.log(`[デバッグ] ボット名: "${this.botUsername}", メッセージ: "${message}"`);
+    if (this.logger) {
+      this.logger.chat(username, message);
+      this.logger.debugLog(`ボット名: "${this.botUsername}", メッセージ: "${message}"`);
+    } else {
+      console.log(`<${username}> ${message}`);
+      console.log(`[デバッグ] ボット名: "${this.botUsername}", メッセージ: "${message}"`);
+    }
 
     // メンション検出
     const isMentioned = this.isMentioned(message);
-    console.log(`[デバッグ] メンション検出結果: ${isMentioned}`);
+    if (this.logger) {
+      this.logger.debugLog(`メンション検出結果: ${isMentioned}`);
+    } else {
+      console.log(`[デバッグ] メンション検出結果: ${isMentioned}`);
+    }
     
     if (isMentioned) {
-      console.log(`[メンション検出] ${username}からの指示: ${message}`);
+      if (this.logger) {
+        this.logger.info(`[メンション検出] ${username}からの指示: ${message}`);
+      } else {
+        console.log(`[メンション検出] ${username}からの指示: ${message}`);
+      }
       const instruction = this.extractInstruction(message);
-      console.log(`[デバッグ] 抽出された指示: "${instruction}"`);
+      if (this.logger) {
+        this.logger.debugLog(`抽出された指示: "${instruction}"`);
+      } else {
+        console.log(`[デバッグ] 抽出された指示: "${instruction}"`);
+      }
       return {
         isMentioned: true,
         username: username,
@@ -156,9 +174,17 @@ class ChatHandler {
       }
 
       this.bot.chat(message);
-      console.log(`[ボット] ${message}`);
+      if (this.logger) {
+        this.logger.bot(message);
+      } else {
+        console.log(`[ボット] ${message}`);
+      }
     } catch (error) {
-      console.error('チャット送信エラー:', error.message);
+      if (this.logger) {
+        this.logger.error('チャット送信エラー:', error.message);
+      } else {
+        console.error('チャット送信エラー:', error.message);
+      }
       // エラーを再スローしない（ボットを切断しないため）
     }
   }

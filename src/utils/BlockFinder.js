@@ -17,37 +17,65 @@ class BlockFinder {
    * @param {number} maxCount - 最大検索数（デフォルト: 100）
    * @returns {Array} 見つかったブロックのリスト [{position: {x, y, z}, type: string}, ...]
    */
-  findBlocks(blockTypes, maxDistance = 32, maxCount = 100) {
+  findBlocks(blockTypes, maxDistance = 16, maxCount = 50) {
     const types = Array.isArray(blockTypes) ? blockTypes : [blockTypes];
     const foundBlocks = [];
     const botPos = this.bot.entity.position;
 
-    // 周辺のブロックをスキャン
-    const startX = Math.floor(botPos.x - maxDistance);
-    const endX = Math.floor(botPos.x + maxDistance);
-    const startY = Math.max(0, Math.floor(botPos.y - maxDistance));
-    const endY = Math.min(320, Math.floor(botPos.y + maxDistance));
-    const startZ = Math.floor(botPos.z - maxDistance);
-    const endZ = Math.floor(botPos.z + maxDistance);
+    // 検索範囲を制限（メモリ使用量を削減）
+    const searchDistance = Math.min(maxDistance, 16); // 最大16ブロックに制限
+    const heightRange = 8; // 高さ方向の検索範囲を制限
 
-    for (let x = startX; x <= endX && foundBlocks.length < maxCount; x++) {
-      for (let y = startY; y <= endY && foundBlocks.length < maxCount; y++) {
-        for (let z = startZ; z <= endZ && foundBlocks.length < maxCount; z++) {
+    // 周辺のブロックをスキャン（距離が近い順に検索）
+    const startX = Math.floor(botPos.x - searchDistance);
+    const endX = Math.floor(botPos.x + searchDistance);
+    const startY = Math.max(0, Math.floor(botPos.y - heightRange));
+    const endY = Math.min(320, Math.floor(botPos.y + heightRange));
+    const startZ = Math.floor(botPos.z - searchDistance);
+    const endZ = Math.floor(botPos.z + searchDistance);
+
+    // 距離順にソートするための一時配列
+    const candidates = [];
+
+    // まず候補を収集（メモリ効率を考慮してバッチ処理）
+    for (let x = startX; x <= endX && candidates.length < maxCount * 2; x++) {
+      for (let z = startZ; z <= endZ && candidates.length < maxCount * 2; z++) {
+        for (let y = startY; y <= endY && candidates.length < maxCount * 2; y++) {
           const pos = new Vec3(x, y, z);
-          const block = this.bot.blockAt(pos);
+          const distance = botPos.distanceTo(pos);
           
-          if (block) {
-            const blockName = block.name;
-            if (types.includes(blockName)) {
-              const distance = botPos.distanceTo(pos);
-              foundBlocks.push({
-                position: { x, y, z },
-                type: blockName,
-                distance: distance
-              });
-            }
+          // 距離が近いものから優先
+          if (distance <= searchDistance) {
+            candidates.push({ x, y, z, distance });
           }
         }
+      }
+    }
+
+    // 距離でソート
+    candidates.sort((a, b) => a.distance - b.distance);
+
+    // ソート済みの候補からブロックを確認
+    for (const candidate of candidates) {
+      if (foundBlocks.length >= maxCount) break;
+
+      try {
+        const pos = new Vec3(candidate.x, candidate.y, candidate.z);
+        const block = this.bot.blockAt(pos);
+        
+        if (block) {
+          const blockName = block.name;
+          if (types.includes(blockName)) {
+            foundBlocks.push({
+              position: { x: candidate.x, y: candidate.y, z: candidate.z },
+              type: blockName,
+              distance: candidate.distance
+            });
+          }
+        }
+      } catch (error) {
+        // ブロック取得エラーは無視して続行
+        continue;
       }
     }
 

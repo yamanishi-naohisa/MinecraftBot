@@ -6,9 +6,10 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 class AIIntegration {
-  constructor(configManager) {
+  constructor(configManager, logger = null) {
     this.configManager = configManager;
     this.config = configManager.getSection('ai');
+    this.logger = logger;
     this.genAI = null;
     this.model = null;
     this.initialize();
@@ -19,27 +20,31 @@ class AIIntegration {
    */
   initialize() {
     try {
-      const apiKey = this.config.apiKey;
-      console.log(`[AI] APIキーの確認: ${apiKey ? '設定済み（長さ: ' + apiKey.length + '文字）' : '未設定'}`);
+      // まず環境変数から直接取得を試みる
+      let apiKey = process.env.GEMINI_API_KEY;
+      
+      // 環境変数から取得できない場合、configから取得
+      if (!apiKey) {
+        apiKey = this.config.apiKey;
+        console.log(`[AI] 環境変数から取得できませんでした。configから取得を試みます。`);
+      } else {
+        console.log(`[AI] 環境変数からAPIキーを取得しました（長さ: ${apiKey.length}文字）`);
+      }
+      
+      // configの値が環境変数展開形式の場合
+      if (apiKey && apiKey.startsWith('${') && apiKey.endsWith('}')) {
+        const envVar = apiKey.slice(2, -1);
+        apiKey = process.env[envVar];
+        console.log(`[AI] 環境変数展開形式から取得: ${envVar} = ${apiKey ? '設定済み（長さ: ' + apiKey.length + '文字）' : '未設定'}`);
+      }
       
       if (!apiKey) {
-        throw new Error('AI APIキーが設定されていません。.envファイルを確認してください。');
-      }
-
-      // APIキーが環境変数の展開形式のままの場合、直接環境変数から取得を試みる
-      let finalApiKey = apiKey;
-      if (apiKey.startsWith('${') && apiKey.endsWith('}')) {
-        const envVar = apiKey.slice(2, -1);
-        finalApiKey = process.env[envVar];
-        console.log(`[AI] 環境変数から直接取得: ${envVar} = ${finalApiKey ? '設定済み' : '未設定'}`);
-      }
-
-      if (!finalApiKey) {
+        console.error(`[AI] 環境変数の状態: GEMINI_API_KEY = ${process.env.GEMINI_API_KEY ? '設定済み' : '未設定'}`);
         throw new Error('AI APIキーが取得できませんでした。.envファイルにGEMINI_API_KEYが設定されているか確認してください。');
       }
 
-      this.genAI = new GoogleGenerativeAI(finalApiKey);
-      const modelName = this.config.model || 'gemini-pro';
+      this.genAI = new GoogleGenerativeAI(apiKey);
+      const modelName = this.config.model || 'gemini-2.5-flash';
       this.model = this.genAI.getGenerativeModel({ 
         model: modelName,
         generationConfig: {
@@ -63,24 +68,66 @@ class AIIntegration {
    */
   async generateBuildingPlan(instruction, context) {
     try {
-      console.log(`[AI] 建築計画を生成中: "${instruction}"`);
+      const log = (msg, ...args) => {
+        if (this.logger) {
+          this.logger.ai(msg, ...args);
+        } else {
+          console.log(`[AI] ${msg}`, ...args);
+        }
+      };
+      const logError = (msg, ...args) => {
+        if (this.logger) {
+          this.logger.error(`[AI] ${msg}`, ...args);
+        } else {
+          console.error(`[AI] ${msg}`, ...args);
+        }
+      };
+
+      log(`建築計画を生成中: "${instruction}"`);
 
       const prompt = this.buildPrompt(instruction, context);
-      console.log(`[AI] プロンプトを構築しました（長さ: ${prompt.length}文字）`);
+      log(`プロンプトを構築しました（長さ: ${prompt.length}文字）`);
 
       const result = await this.model.generateContent(prompt);
       const response = await result.response;
-      const text = response.text();
+      
+      // テキストを取得（複数の方法を試す）
+      let text = '';
+      try {
+        text = response.text();
+      } catch (error) {
+        logError(`response.text()エラー:`, error);
+        // 代替方法を試す
+        if (response.candidates && response.candidates[0] && response.candidates[0].content) {
+          const parts = response.candidates[0].content.parts;
+          if (parts && parts[0] && parts[0].text) {
+            text = parts[0].text;
+          }
+        }
+      }
 
-      console.log(`[AI] AIからの応答を受信しました（長さ: ${text.length}文字）`);
+      log(`AIからの応答を受信しました（長さ: ${text.length}文字）`);
+      if (text.length === 0) {
+        logError(`応答が空です。応答オブジェクト全体:`, JSON.stringify(response, null, 2));
+        throw new Error('AIからの応答が空です');
+      }
+      
+      log(`応答内容（最初の500文字）:`, text.substring(0, 500));
 
       // JSON形式の応答を解析
       const plan = this.parseResponse(text);
-      console.log(`[AI] 建築計画を解析しました`);
+      log(`建築計画を解析しました`);
 
       return plan;
     } catch (error) {
-      console.error('[AI] 建築計画生成エラー:', error.message);
+      const logError = (msg, ...args) => {
+        if (this.logger) {
+          this.logger.error(`[AI] ${msg}`, ...args);
+        } else {
+          console.error(`[AI] ${msg}`, ...args);
+        }
+      };
+      logError('建築計画生成エラー:', error.message);
       throw error;
     }
   }
@@ -207,8 +254,15 @@ class AIIntegration {
       
       return plan;
     } catch (error) {
-      console.error('[AI] 応答解析エラー:', error.message);
-      console.error('[AI] 元の応答:', text);
+      const logError = (msg, ...args) => {
+        if (this.logger) {
+          this.logger.error(`[AI] ${msg}`, ...args);
+        } else {
+          console.error(`[AI] ${msg}`, ...args);
+        }
+      };
+      logError('応答解析エラー:', error.message);
+      logError('元の応答:', text);
       throw new Error(`AI応答の解析に失敗しました: ${error.message}`);
     }
   }
