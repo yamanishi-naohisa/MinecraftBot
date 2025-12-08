@@ -58,15 +58,26 @@ class ConnectionManager {
     });
 
     this.bot.on('error', (err) => {
-      console.error('ボットエラー:', err.message);
-      this.isConnecting = false;
-      this.isConnected = false;
+      console.error('ボットエラー:', err.message || err);
+      // エラーが発生しても、既に接続されている場合は切断しない
+      // 重大なエラーの場合のみ再接続を試行
+      const errorMessage = err.message || String(err);
       
-      if (this.reconnectAttempts < this.maxReconnectAttempts) {
-        this.scheduleReconnect();
+      // 接続関連のエラーのみ再接続を試行
+      if (errorMessage.includes('ECONNREFUSED') || 
+          errorMessage.includes('timeout') ||
+          errorMessage.includes('disconnect')) {
+        this.isConnecting = false;
+        this.isConnected = false;
+        
+        if (this.reconnectAttempts < this.maxReconnectAttempts) {
+          this.scheduleReconnect();
+        } else {
+          console.error('最大再接続試行回数に達しました');
+        }
       } else {
-        console.error('最大再接続試行回数に達しました');
-        reject(err);
+        // その他のエラーはログに記録するだけ
+        console.error('エラーが発生しましたが、接続は維持します:', errorMessage);
       }
     });
 
@@ -75,9 +86,9 @@ class ConnectionManager {
       this.isConnected = false;
       this.isConnecting = false;
 
-      if (this.reconnectAttempts < this.maxReconnectAttempts) {
-        this.scheduleReconnect();
-      }
+      // 手動で切断された場合は再接続しない
+      // 自動再接続は、エラーによる切断の場合のみ
+      // ここでは再接続を試行しない（エラーハンドラーで処理）
     });
 
     this.bot.on('kicked', (reason) => {

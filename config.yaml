@@ -3,12 +3,12 @@ server:
   port: 25565
   version: "1.21.4"
   # サーバー自動起動設定
-  serverPath: null  # サーバーのjarファイルがあるディレクトリのパス（例: "C:/MinecraftServer/server"）
-  serverJar: "server.jar"  # サーバーのjarファイル名
+  serverPath: "C:/MinecraftServer"  # サーバーのjarファイルがあるディレクトリのパス
+  serverJar: "paper-1.21.4-232.jar"  # サーバーのjarファイル名
   javaPath: "java"  # Java実行ファイルのパス（環境変数PATHに含まれている場合は"java"でOK）
   serverArgs: ["-Xmx1024M", "-Xms1024M", "-jar"]  # サーバー起動時のJava引数
   nogui: true  # GUIなしで起動
-  showLogs: false  # サーバーログを表示するか
+  showLogs: true  # サーバーログを表示するか
 
 bot:
   username: "BuildingBot"

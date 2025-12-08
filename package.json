@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node index.js",
     "start:all": "node start-all.js",
+    "stop": "powershell -ExecutionPolicy Bypass -File stop-all.ps1",
+    "logs": "node view-logs.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "test:connection": "node test-connection.js"
   },
@@ -17,6 +19,8 @@
     "axios": "^1.13.2",
     "dotenv": "^17.2.3",
     "js-yaml": "^4.1.1",
-    "mineflayer": "^4.33.0"
+    "mineflayer": "^4.33.0",
+    "mineflayer-collectblock": "^1.6.0",
+    "mineflayer-pathfinder": "^2.4.5"
   }
 }

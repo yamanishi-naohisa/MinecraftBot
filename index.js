@@ -1,13 +1,25 @@
 const ConfigManager = require('./src/config/ConfigManager');
 const ConnectionManager = require('./src/managers/ConnectionManager');
 const ChatHandler = require('./src/handlers/ChatHandler');
+const Logger = require('./src/utils/Logger');
+const SurvivalManager = require('./src/utils/SurvivalManager');
+const TeleportManager = require('./src/utils/TeleportManager');
+const ItemCollectionManager = require('./src/utils/ItemCollectionManager');
 
 class MinecraftBuildingBot {
   constructor() {
     this.configManager = new ConfigManager();
     this.connectionManager = null;
     this.chatHandler = null;
+    this.survivalManager = null;
+    this.teleportManager = null;
+    this.itemCollectionManager = null;
     this.bot = null;
+    this.logger = new Logger();
+    // ボットの状態管理
+    this.isIdle = true; // アイドル状態かどうか
+    this.currentTask = null; // 現在実行中のタスク
+    this.followInterval = null; // 自動追従のインターバル
   }
 
   /**
@@ -30,8 +42,20 @@ class MinecraftBuildingBot {
       // チャットハンドラーを初期化
       this.chatHandler = new ChatHandler(this.bot, this.configManager);
       
+      // 生存管理を初期化
+      this.survivalManager = new SurvivalManager(this.bot);
+      
+      // テレポート管理を初期化
+      this.teleportManager = new TeleportManager(this.bot);
+      
+      // アイテム収集管理を初期化
+      this.itemCollectionManager = new ItemCollectionManager(this.bot);
+      
       // イベントリスナーの設定
       this.setupEventListeners();
+      
+      // 自動追従機能を開始
+      this.startAutoFollow();
       
       console.log('=== 初期化完了 ===');
       console.log(`ボット名: ${this.bot.username}`);
@@ -47,18 +71,110 @@ class MinecraftBuildingBot {
    * イベントリスナーの設定
    */
   setupEventListeners() {
+    // プレイヤーが参加したときのイベント
+    this.bot.on('playerJoined', (player) => {
+      console.log(`[プレイヤー] ${player.username} が参加しました`);
+      console.log(`[デバッグ] 現在のプレイヤーリスト: ${Object.keys(this.bot.players).join(', ')}`);
+    });
+
+    // プレイヤーが退出したときのイベント
+    this.bot.on('playerLeft', (player) => {
+      console.log(`[プレイヤー] ${player.username} が退出しました`);
+    });
+    
+    // エンティティがスポーンしたときのイベント（プレイヤー検出の改善）
+    this.bot.on('entitySpawn', (entity) => {
+      if (entity.type === 'player' && entity.username) {
+        console.log(`[プレイヤー] エンティティとして ${entity.username} がスポーンしました`);
+      }
+    });
+
     // チャットイベント
-    this.bot.on('chat', (username, message) => {
-      const result = this.chatHandler.onChat(username, message);
-      
-      if (result.isMentioned) {
-        this.handleBuildingInstruction(result);
+    this.bot.on('chat', async (username, message) => {
+      try {
+        // チャットを送信したプレイヤーの位置を記録（即座に、すべてのチャットに対して）
+        if (this.teleportManager) {
+          console.log(`[位置記録] チャット送信者 "${username}" の位置を記録試行中...`);
+          
+          let positionRecorded = false;
+          
+          // 方法1: bot.playersから取得
+          if (this.bot.players[username]) {
+            const player = this.bot.players[username];
+            console.log(`[位置記録] bot.players["${username}"] が見つかりました`);
+            
+            if (player.entity && player.entity.position) {
+              this.teleportManager.playerPositions.set(username.toLowerCase(), {
+                x: player.entity.position.x,
+                y: player.entity.position.y,
+                z: player.entity.position.z,
+                timestamp: Date.now()
+              });
+              console.log(`[位置記録] player.entityから記録: X=${player.entity.position.x.toFixed(2)}, Y=${player.entity.position.y.toFixed(2)}, Z=${player.entity.position.z.toFixed(2)}`);
+              positionRecorded = true;
+            } else {
+              console.log(`[位置記録] player.entityがnullまたは位置情報なし`);
+            }
+          } else {
+            console.log(`[位置記録] bot.players["${username}"] が見つかりません`);
+          }
+          
+          // 方法2: bot.entitiesから検索（方法1が失敗した場合、または追加で確認）
+          if (!positionRecorded) {
+            console.log(`[位置記録] bot.entitiesから検索中... (総数: ${Object.keys(this.bot.entities).length})`);
+            for (const [entityId, entity] of Object.entries(this.bot.entities)) {
+              if (entity) {
+                // usernameで検索
+                if (entity.username && entity.username.toLowerCase() === username.toLowerCase()) {
+                  if (entity.position) {
+                    this.teleportManager.playerPositions.set(username.toLowerCase(), {
+                      x: entity.position.x,
+                      y: entity.position.y,
+                      z: entity.position.z,
+                      timestamp: Date.now()
+                    });
+                    console.log(`[位置記録] bot.entities[${entityId}]から記録: X=${entity.position.x.toFixed(2)}, Y=${entity.position.y.toFixed(2)}, Z=${entity.position.z.toFixed(2)}`);
+                    positionRecorded = true;
+                    break;
+                  } else {
+                    console.log(`[位置記録] エンティティ ${entityId} の位置情報なし`);
+                  }
+                }
+              }
+            }
+            
+            if (!positionRecorded) {
+              console.log(`[位置記録] "${username}" の位置を記録できませんでした`);
+            }
+          }
+        } else {
+          console.log(`[位置記録] teleportManagerが初期化されていません`);
+        }
+        
+        const result = this.chatHandler.onChat(username, message);
+        
+        // resultがundefinedまたは無視されたメッセージの場合は処理しない
+        if (!result || result.ignored) {
+          return;
+        }
+        
+        if (result.isMentioned) {
+          // 非同期処理なので、エラーが発生してもボットを切断しない
+          this.handleBuildingInstruction(result).catch(error => {
+            console.error('建築指示処理エラー:', error.message);
+          });
+        }
+      } catch (error) {
+        console.error('チャットイベント処理エラー:', error.message);
+        console.error('エラースタック:', error.stack);
+        // エラーが発生してもボットを切断しない
       }
     });
 
     // エラーイベント
     this.bot.on('error', (err) => {
-      console.error('ボットエラー:', err);
+      console.error('ボットエラー:', err.message || err);
+      // エラーが発生しても自動再接続を試行しない（手動で再接続）
     });
 
     // 終了イベント
@@ -77,22 +193,201 @@ class MinecraftBuildingBot {
    * 建築指示の処理（Phase 2で実装予定）
    */
   async handleBuildingInstruction(result) {
-    const { username, instruction } = result;
-    
-    console.log(`[建築指示] ${username}: ${instruction}`);
-    this.chatHandler.sendResponse(`了解しました！「${instruction}」を建築します。`);
-    
-    // TODO: Phase 2でAI統合と建築実行を実装
-    // 1. AIコンテキストの構築
-    // 2. AI API呼び出し
-    // 3. 建築計画の生成
-    // 4. 建築実行
+    try {
+      console.log(`[デバッグ] handleBuildingInstruction 呼び出し: ${JSON.stringify(result)}`);
+      
+      const { username, instruction } = result;
+      
+      // ボット自身のメッセージは処理しない（無限ループ防止）
+      if (username === this.bot.username) {
+        console.log(`[デバッグ] ボット自身のメッセージのため処理をスキップ`);
+        return;
+      }
+      
+      console.log(`[建築指示] ${username}: ${instruction}`);
+      
+      // チャットを送信したプレイヤーの位置を記録（来てコマンドの場合）
+      const lowerInstruction = instruction.toLowerCase().trim();
+      if (lowerInstruction.includes('来て') || 
+          lowerInstruction.includes('ここに') ||
+          lowerInstruction === 'come' ||
+          lowerInstruction.includes('come here')) {
+        // プレイヤーの位置を記録
+        if (this.bot.players[username]) {
+          const player = this.bot.players[username];
+          // エンティティを再確認
+          if (player.entity && player.entity.position) {
+            this.teleportManager.playerPositions.set(username.toLowerCase(), {
+              x: player.entity.position.x,
+              y: player.entity.position.y,
+              z: player.entity.position.z,
+              timestamp: Date.now()
+            });
+            console.log(`[テレポート] チャット送信時の位置を記録: X=${player.entity.position.x.toFixed(2)}, Y=${player.entity.position.y.toFixed(2)}, Z=${player.entity.position.z.toFixed(2)}`);
+          } else {
+            // エンティティが見つからない場合、bot.entitiesから検索
+            for (const [entityId, entity] of Object.entries(this.bot.entities)) {
+              if (entity && entity.username && entity.username.toLowerCase() === username.toLowerCase()) {
+                if (entity.position) {
+                  this.teleportManager.playerPositions.set(username.toLowerCase(), {
+                    x: entity.position.x,
+                    y: entity.position.y,
+                    z: entity.position.z,
+                    timestamp: Date.now()
+                  });
+                  console.log(`[テレポート] エンティティから位置を記録: X=${entity.position.x.toFixed(2)}, Y=${entity.position.y.toFixed(2)}, Z=${entity.position.z.toFixed(2)}`);
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+      
+      // 特別なコマンドを処理
+      // "来て" または "ここに来て" コマンド
+      if (lowerInstruction.includes('来て') || 
+          lowerInstruction.includes('ここに') ||
+          lowerInstruction === 'come' ||
+          lowerInstruction.includes('come here')) {
+        // 少し待ってからテレポート（プレイヤー情報の更新を待つ）
+        await new Promise(resolve => setTimeout(resolve, 500));
+        
+        this.isIdle = false;
+        this.currentTask = 'teleport';
+        try {
+          const success = await this.teleportManager.teleportToPlayer(username);
+          if (success) {
+            this.chatHandler.sendResponse(`${username}の近くに移動しました！`);
+          } else {
+            // 代替方法: 座標を聞く
+            const botPos = this.teleportManager.getCurrentPosition();
+            if (botPos) {
+              this.chatHandler.sendResponse(`申し訳ありません。${username}を見つけることができませんでした。`);
+              this.chatHandler.sendResponse(`私の現在位置: X=${botPos.x}, Y=${botPos.y}, Z=${botPos.z}`);
+              this.chatHandler.sendResponse(`座標を教えていただければ、そこに移動します。例: "座標 100 64 200"`);
+            } else {
+              this.chatHandler.sendResponse(`申し訳ありません。${username}を見つけることができませんでした。`);
+            }
+          }
+        } finally {
+          this.isIdle = true;
+          this.currentTask = null;
+        }
+        return;
+      }
+      
+      // アイテム収集の指示を処理（例: "木を10個取ってきて"）
+      const collectionKeywords = ['取って', '集めて', '持って', 'get', 'collect', 'gather'];
+      const hasCollectionKeyword = collectionKeywords.some(keyword => lowerInstruction.includes(keyword));
+      
+      if (hasCollectionKeyword) {
+        console.log(`[収集] アイテム収集の指示を検出: "${instruction}"`);
+        this.isIdle = false;
+        this.currentTask = 'item_collection';
+        this.chatHandler.sendResponse(`了解しました！「${instruction}」を実行します。`);
+        
+        try {
+          const success = await this.itemCollectionManager.processCollectionRequest(instruction, username);
+          if (success) {
+            this.chatHandler.sendResponse(`完了しました！`);
+          } else {
+            this.chatHandler.sendResponse(`申し訳ありません。アイテムの収集に失敗しました。`);
+          }
+        } finally {
+          this.isIdle = true;
+          this.currentTask = null;
+        }
+        return;
+      }
+      
+      // 座標指定でのテレポート（複数の形式に対応）
+      // 形式1: "座標 100 64 200" または "coordinate 100 64 200"
+      // 形式2: "100 64 200" (3つの数字が連続)
+      // 形式3: "-128 69 -100" (負の数も含む)
+      let coordMatch = instruction.match(/(?:座標|coordinate|tp|teleport)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)/i);
+      
+      // 形式2: キーワードなしで3つの数字が連続している場合
+      if (!coordMatch) {
+        coordMatch = instruction.match(/^(-?\d+)\s+(-?\d+)\s+(-?\d+)$/);
+      }
+      
+      if (coordMatch) {
+        const x = parseInt(coordMatch[1]);
+        const y = parseInt(coordMatch[2]);
+        const z = parseInt(coordMatch[3]);
+        console.log(`[座標移動] 座標 (${x}, ${y}, ${z}) への移動を開始します`);
+        this.isIdle = false;
+        this.currentTask = 'teleport';
+        try {
+          const success = await this.teleportManager.teleportToPosition(x, y, z);
+          if (success) {
+            this.chatHandler.sendResponse(`座標 (${x}, ${y}, ${z}) に移動しました！`);
+          } else {
+            this.chatHandler.sendResponse(`座標 (${x}, ${y}, ${z}) への移動に失敗しました。`);
+          }
+        } finally {
+          this.isIdle = true;
+          this.currentTask = null;
+        }
+        return;
+      }
+      
+      // 建築指示の場合も状態を更新
+      this.isIdle = false;
+      this.currentTask = 'building';
+      
+      // メッセージ送信を非同期で実行し、エラーをキャッチ
+      try {
+        const responseMessage = `了解しました！「${instruction}」を建築します。`;
+        console.log(`[デバッグ] 返信メッセージを送信: "${responseMessage}"`);
+        this.chatHandler.sendResponse(responseMessage);
+        console.log(`[デバッグ] 返信メッセージ送信完了`);
+      } catch (error) {
+        console.error('チャット送信エラー:', error.message);
+        console.error('エラースタック:', error.stack);
+        this.isIdle = true;
+        this.currentTask = null;
+        // エラーが発生してもボットを切断しない
+      }
+      
+      // TODO: Phase 2でAI統合と建築実行を実装
+      // 1. AIコンテキストの構築
+      // 2. AI API呼び出し
+      // 3. 建築計画の生成
+      // 4. 建築実行
+    } catch (error) {
+      console.error('建築指示処理エラー:', error.message);
+      console.error('エラースタック:', error.stack);
+      // エラーが発生してもボットを切断しない
+    }
+  }
+
+  /**
+   * 自動追従機能を開始
+   */
+  startAutoFollow() {
+    // ボットがアイドル状態かどうかを返すコールバック
+    const isIdleCallback = () => {
+      return this.isIdle && !this.currentTask;
+    };
+
+    // 自動追従を開始（2秒ごとにチェック、10ブロック以上離れたら追従）
+    setTimeout(() => {
+      this.teleportManager.startAutoFollow(isIdleCallback, null, 10, 2000);
+      console.log('[自動追従] 自動追従機能を有効化しました');
+    }, 5000); // 初期化後5秒待ってから開始
   }
 
   /**
    * ボットをシャットダウン
    */
   shutdown() {
+    // 自動追従を停止
+    if (this.teleportManager) {
+      this.teleportManager.stopAutoFollow();
+    }
+    
     if (this.connectionManager) {
       this.connectionManager.disconnect();
     }
