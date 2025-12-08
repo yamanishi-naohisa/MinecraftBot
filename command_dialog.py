@@ -284,14 +284,14 @@ class CommandDialog:
             # npm startを実行
             if platform.system() == 'Windows':
                 # Windowsの場合、新しいコンソールウィンドウで実行
-                # stdout/stderrをNoneにして、コンソールに直接出力されるようにする
+                # CREATE_NEW_CONSOLEのみを使用（DETACHED_PROCESSとは併用不可）
                 self.bot_process = subprocess.Popen(
                     ['cmd', '/c', 'start', 'cmd', '/k', 'npm', 'start'],
                     cwd=self.project_dir,
                     stdout=None,
                     stderr=None,
                     stdin=None,
-                    creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
+                    creationflags=subprocess.CREATE_NEW_CONSOLE
                 )
             else:
                 # Unix系の場合
