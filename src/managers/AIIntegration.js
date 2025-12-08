@@ -215,7 +215,30 @@ class AIIntegration {
 
 ユーザーの指示: "${instruction}"
 
-上記の指示に基づいて、建築計画をJSON形式で出力してください。JSON以外のテキストは含めないでください。`;
+上記の指示に基づいて、建築計画をJSON形式で出力してください。
+
+重要: 
+- JSONは完全で有効な形式である必要があります
+- blocks配列は完全に含めてください（途中で切れないように）
+- JSON以外のテキスト（説明文など）は含めないでください
+- コードブロック記号（```）は使用しないでください
+- 出力はJSONオブジェクトのみで、開始の{から終了の}まで完全に含めてください
+
+出力形式（例）:
+{
+  "buildingType": "house",
+  "dimensions": { "width": 5, "height": 4, "depth": 5 },
+  "materials": ["oak_planks"],
+  "style": "simple",
+  "blocks": [
+    { "x": 0, "y": 0, "z": 0, "block": "oak_planks" },
+    ...
+  ],
+  "estimatedTime": 60,
+  "materialRequirements": [
+    { "blockType": "oak_planks", "quantity": 50 }
+  ]
+}`;
 
     return systemPrompt;
   }
@@ -226,43 +249,120 @@ class AIIntegration {
    * @returns {Object} 解析された建築計画
    */
   parseResponse(text) {
+    const logError = (msg, ...args) => {
+      if (this.logger) {
+        this.logger.error(`[AI] ${msg}`, ...args);
+      } else {
+        console.error(`[AI] ${msg}`, ...args);
+      }
+    };
+    const logDebug = (msg, ...args) => {
+      if (this.logger) {
+        this.logger.debugLog(`[AI] ${msg}`, ...args);
+      } else {
+        console.log(`[AI] ${msg}`, ...args);
+      }
+    };
+
     try {
       // JSON部分を抽出（コードブロックやマークダウンを除去）
       let jsonText = text.trim();
       
-      // コードブロックを除去
-      jsonText = jsonText.replace(/```json\n?/g, '');
+      logDebug(`元のテキスト長: ${jsonText.length}文字`);
+      
+      // コードブロックを除去（複数のパターンを試す）
+      jsonText = jsonText.replace(/```json\n?/gi, '');
       jsonText = jsonText.replace(/```\n?/g, '');
+      jsonText = jsonText.replace(/^json\s*/i, '');
       
       // JSON部分のみを抽出（最初の{から最後の}まで）
       const jsonStart = jsonText.indexOf('{');
-      const jsonEnd = jsonText.lastIndexOf('}');
+      let jsonEnd = jsonText.lastIndexOf('}');
       
-      if (jsonStart === -1 || jsonEnd === -1) {
-        throw new Error('JSON形式が見つかりません');
+      if (jsonStart === -1) {
+        throw new Error('JSON形式が見つかりません（開始の{が見つかりません）');
+      }
+      
+      if (jsonEnd === -1 || jsonEnd <= jsonStart) {
+        // 不完全なJSONの可能性 - 最後の}を探す
+        logDebug('最後の}が見つかりません。不完全なJSONの可能性があります。');
+        
+        // 不完全なJSONを修復を試みる
+        // 開き括弧と閉じ括弧の数を数える
+        let openBraces = 0;
+        let openBrackets = 0;
+        let lastValidPos = jsonStart;
+        
+        for (let i = jsonStart; i < jsonText.length; i++) {
+          if (jsonText[i] === '{') openBraces++;
+          if (jsonText[i] === '}') openBraces--;
+          if (jsonText[i] === '[') openBrackets++;
+          if (jsonText[i] === ']') openBrackets--;
+          
+          if (openBraces === 0 && openBrackets === 0 && i > jsonStart) {
+            lastValidPos = i;
+            break;
+          }
+        }
+        
+        if (lastValidPos > jsonStart) {
+          jsonEnd = lastValidPos;
+          logDebug(`不完全なJSONを修復しました。位置: ${jsonStart} から ${jsonEnd}`);
+        } else {
+          // 最後の}を手動で追加してみる
+          logDebug('不完全なJSONを修復中...');
+          // blocks配列が途中で切れている場合、閉じる
+          if (jsonText.includes('"blocks"') && jsonText.includes('[')) {
+            // 最後の有効な位置を探す
+            const blocksStart = jsonText.lastIndexOf('[');
+            if (blocksStart > -1) {
+              // 最後の有効なブロックエントリを探す
+              const lastBlockEnd = jsonText.lastIndexOf('}');
+              if (lastBlockEnd > blocksStart) {
+                // blocks配列とJSONオブジェクトを閉じる
+                jsonText = jsonText.substring(jsonStart, lastBlockEnd + 1);
+                jsonText += '\n  ]\n}';
+                jsonEnd = jsonText.length - 1;
+                logDebug('blocks配列を修復しました');
+              }
+            }
+          }
+          
+          if (jsonEnd === -1) {
+            throw new Error('JSON形式が見つかりません（終了の}が見つかりません）');
+          }
+        }
       }
       
       jsonText = jsonText.substring(jsonStart, jsonEnd + 1);
+      logDebug(`抽出されたJSON長: ${jsonText.length}文字`);
+      logDebug(`JSONの最初の200文字: ${jsonText.substring(0, 200)}`);
+      logDebug(`JSONの最後の200文字: ${jsonText.substring(Math.max(0, jsonText.length - 200))}`);
       
       // JSONをパース
-      const plan = JSON.parse(jsonText);
+      let plan;
+      try {
+        plan = JSON.parse(jsonText);
+      } catch (parseError) {
+        logError('JSONパースエラー:', parseError.message);
+        logError('パースしようとしたJSON:', jsonText);
+        throw parseError;
+      }
       
       // 必須フィールドの検証
       if (!plan.blocks || !Array.isArray(plan.blocks)) {
         throw new Error('blocks配列が見つかりません');
       }
       
+      logDebug(`建築計画を解析しました: ${plan.blocks.length}ブロック`);
+      
       return plan;
     } catch (error) {
-      const logError = (msg, ...args) => {
-        if (this.logger) {
-          this.logger.error(`[AI] ${msg}`, ...args);
-        } else {
-          console.error(`[AI] ${msg}`, ...args);
-        }
-      };
       logError('応答解析エラー:', error.message);
-      logError('元の応答:', text);
+      logError('元の応答（最初の1000文字）:', text.substring(0, 1000));
+      if (text.length > 1000) {
+        logError('元の応答（最後の500文字）:', text.substring(text.length - 500));
+      }
       throw new Error(`AI応答の解析に失敗しました: ${error.message}`);
     }
   }
