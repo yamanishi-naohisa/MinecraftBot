@@ -196,9 +196,19 @@ class TeleportManager {
           this.bot.pathfinder.setGoal(goal);
           console.log(`[テレポート] パスファインディングで移動を開始します`);
           
+          // 移動状況を監視
+          const moveInterval = setInterval(() => {
+            if (this.bot.entity && this.bot.entity.position) {
+              const currentPos = this.bot.entity.position;
+              const distance = currentPos.distanceTo(targetPos);
+              console.log(`[移動] 現在位置: X=${currentPos.x.toFixed(2)}, Y=${currentPos.y.toFixed(2)}, Z=${currentPos.z.toFixed(2)} (目標まで: ${distance.toFixed(2)})`);
+            }
+          }, 1000); // 1秒ごとに座標を出力
+          
           // 移動完了を待つ（最大15秒）
           return new Promise((resolve) => {
             const timeout = setTimeout(() => {
+              clearInterval(moveInterval);
               console.log(`[テレポート] 移動がタイムアウトしましたが、移動は継続中です`);
               resolve(true);
             }, 15000);
@@ -209,6 +219,7 @@ class TeleportManager {
                 const distance = this.bot.entity.position.distanceTo(targetPos);
                 if (distance < 2) {
                   clearInterval(checkDistance);
+                  clearInterval(moveInterval);
                   clearTimeout(timeout);
                   console.log(`[テレポート] 目標位置に到達しました（距離: ${distance.toFixed(2)}）`);
                   resolve(true);
@@ -247,13 +258,27 @@ class TeleportManager {
       
       // パスファインディングを使用して移動
       try {
+        const botPos = this.bot.entity.position;
+        console.log(`[移動] 現在位置: X=${botPos.x.toFixed(2)}, Y=${botPos.y.toFixed(2)}, Z=${botPos.z.toFixed(2)}`);
+        console.log(`[移動] 目標位置: X=${targetPos.x.toFixed(2)}, Y=${targetPos.y.toFixed(2)}, Z=${targetPos.z.toFixed(2)}`);
+        
         const goal = new GoalBlock(targetPos.x, targetPos.y, targetPos.z);
         this.bot.pathfinder.setGoal(goal);
         console.log(`[テレポート] パスファインディングで移動を開始します`);
         
+        // 移動状況を監視
+        const moveInterval = setInterval(() => {
+          if (this.bot.entity && this.bot.entity.position) {
+            const currentPos = this.bot.entity.position;
+            const distance = currentPos.distanceTo(targetPos);
+            console.log(`[移動] 現在位置: X=${currentPos.x.toFixed(2)}, Y=${currentPos.y.toFixed(2)}, Z=${currentPos.z.toFixed(2)} (目標まで: ${distance.toFixed(2)})`);
+          }
+        }, 1000); // 1秒ごとに座標を出力
+        
         // 移動完了を待つ（最大15秒）
         return new Promise((resolve) => {
           const timeout = setTimeout(() => {
+            clearInterval(moveInterval);
             console.log(`[テレポート] 移動がタイムアウトしましたが、移動は継続中です`);
             resolve(true);
           }, 15000);
@@ -265,6 +290,7 @@ class TeleportManager {
               setTimeout(checkGoal, 500);
             } else {
               // 移動完了
+              clearInterval(moveInterval);
               clearTimeout(timeout);
               console.log(`[テレポート] 移動が完了しました`);
               resolve(true);
@@ -280,6 +306,7 @@ class TeleportManager {
               const distance = this.bot.entity.position.distanceTo(targetPos);
               if (distance < 2) {
                 clearInterval(checkDistance);
+                clearInterval(moveInterval);
                 clearTimeout(timeout);
                 console.log(`[テレポート] 目標位置に到達しました（距離: ${distance.toFixed(2)}）`);
                 resolve(true);

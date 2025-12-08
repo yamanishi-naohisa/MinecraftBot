@@ -152,8 +152,8 @@ class SurvivalManager {
             return true;
           }
         }
-        console.log(`[生存] 武器を作成できませんでした。素手で戦います。`);
-        return false;
+        console.log(`[生存] 武器を作成できませんでした。逃げます。`);
+        return false; // 武器が作れなかった場合はfalseを返す
       }
     } catch (error) {
       console.error('[生存] 武器装備エラー:', error.message);
@@ -414,6 +414,64 @@ class SurvivalManager {
   }
 
   /**
+   * モブから逃げる
+   */
+  async fleeFromMob(entity) {
+    try {
+      const botPos = this.bot.entity.position;
+      const mobPos = entity.position;
+      const distance = botPos.distanceTo(mobPos);
+      
+      if (distance < 8) {
+        console.log(`[生存] モブから逃げます: ${entity.name} (距離: ${distance.toFixed(2)})`);
+        this.isFighting = true;
+
+        // モブから離れる方向を計算
+        const direction = {
+          x: botPos.x - mobPos.x,
+          z: botPos.z - mobPos.z
+        };
+        
+        // 正規化
+        const length = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+        if (length > 0) {
+          direction.x /= length;
+          direction.z /= length;
+        }
+
+        // 逃げる方向の座標（20ブロック先）
+        const targetX = botPos.x + direction.x * 20;
+        const targetZ = botPos.z + direction.z * 20;
+        const targetY = botPos.y;
+
+        console.log(`[移動] 現在位置: X=${botPos.x.toFixed(2)}, Y=${botPos.y.toFixed(2)}, Z=${botPos.z.toFixed(2)}`);
+        console.log(`[移動] 目標位置: X=${targetX.toFixed(2)}, Y=${targetY.toFixed(2)}, Z=${targetZ.toFixed(2)}`);
+
+        // パスファインディングで逃げる
+        const goal = new GoalNear(targetX, targetY, targetZ, 2);
+        this.bot.pathfinder.setGoal(goal);
+
+        // 移動状況を監視
+        const moveInterval = setInterval(() => {
+          if (this.bot.entity && this.bot.entity.position) {
+            const currentPos = this.bot.entity.position;
+            console.log(`[移動] 現在位置: X=${currentPos.x.toFixed(2)}, Y=${currentPos.y.toFixed(2)}, Z=${currentPos.z.toFixed(2)}`);
+          }
+        }, 1000); // 1秒ごとに座標を出力
+
+        // 10秒後に停止
+        setTimeout(() => {
+          clearInterval(moveInterval);
+          this.isFighting = false;
+        }, 10000);
+      }
+    } catch (error) {
+      console.error('[生存] モブ回避エラー:', error.message);
+      this.isFighting = false;
+    }
+  }
+
+  /**
    * モブを攻撃
    */
   async attackMob(entity) {
@@ -427,13 +485,22 @@ class SurvivalManager {
         this.isFighting = true;
         this.currentTarget = entity;
 
-        // 武器を装備
-        await this.equipBestWeapon();
+        // 武器を装備（失敗した場合は逃げる）
+        const weaponEquipped = await this.equipBestWeapon();
+        if (!weaponEquipped) {
+          console.log(`[生存] 武器が装備できませんでした。モブから逃げます。`);
+          await this.fleeFromMob(entity);
+          return;
+        }
+
+        const botPos = this.bot.entity.position;
+        console.log(`[移動] 現在位置: X=${botPos.x.toFixed(2)}, Y=${botPos.y.toFixed(2)}, Z=${botPos.z.toFixed(2)}`);
 
         // モブに向かって移動
         if (distance > 3) {
           const goal = new GoalNear(entity.position.x, entity.position.y, entity.position.z, 2);
           this.bot.pathfinder.setGoal(goal);
+          console.log(`[移動] モブに接近中: 目標位置 X=${entity.position.x.toFixed(2)}, Y=${entity.position.y.toFixed(2)}, Z=${entity.position.z.toFixed(2)}`);
         }
 
         // モブを見る
@@ -441,6 +508,14 @@ class SurvivalManager {
           entity.position.offset(0, entity.height || 1, 0) : 
           new Vec3(entity.position.x, entity.position.y + (entity.height || 1), entity.position.z);
         await this.bot.lookAt(lookAtPos, true).catch(() => {});
+
+        // 移動状況を監視
+        const moveInterval = setInterval(() => {
+          if (this.bot.entity && this.bot.entity.position) {
+            const currentPos = this.bot.entity.position;
+            console.log(`[移動] 現在位置: X=${currentPos.x.toFixed(2)}, Y=${currentPos.y.toFixed(2)}, Z=${currentPos.z.toFixed(2)}`);
+          }
+        }, 1000); // 1秒ごとに座標を出力
 
         // 攻撃を繰り返す
         const attackInterval = setInterval(() => {
@@ -450,6 +525,7 @@ class SurvivalManager {
           
           if (!entityValid || !this.bot.entity) {
             clearInterval(attackInterval);
+            clearInterval(moveInterval);
             this.isFighting = false;
             this.currentTarget = null;
             return;
@@ -468,6 +544,7 @@ class SurvivalManager {
           } else if (currentDistance > 8) {
             // 遠すぎる場合は停止
             clearInterval(attackInterval);
+            clearInterval(moveInterval);
             this.isFighting = false;
             this.currentTarget = null;
           }
@@ -476,6 +553,7 @@ class SurvivalManager {
         // 10秒後にタイムアウト
         setTimeout(() => {
           clearInterval(attackInterval);
+          clearInterval(moveInterval);
           this.isFighting = false;
           this.currentTarget = null;
         }, 10000);
@@ -533,7 +611,11 @@ class SurvivalManager {
     if (!this.lastDeathPosition) return;
 
     try {
+      const botPos = this.bot.entity.position;
       console.log(`[生存] 死亡位置に移動します`);
+      console.log(`[移動] 現在位置: X=${botPos.x.toFixed(2)}, Y=${botPos.y.toFixed(2)}, Z=${botPos.z.toFixed(2)}`);
+      console.log(`[移動] 目標位置: X=${this.lastDeathPosition.x.toFixed(2)}, Y=${this.lastDeathPosition.y.toFixed(2)}, Z=${this.lastDeathPosition.z.toFixed(2)}`);
+      
       const goal = new GoalNear(
         this.lastDeathPosition.x,
         this.lastDeathPosition.y,
@@ -541,6 +623,29 @@ class SurvivalManager {
         2
       );
       this.bot.pathfinder.setGoal(goal);
+
+      // 移動状況を監視
+      const moveInterval = setInterval(() => {
+        if (this.bot.entity && this.bot.entity.position) {
+          const currentPos = this.bot.entity.position;
+          const distance = currentPos.distanceTo(new Vec3(
+            this.lastDeathPosition.x,
+            this.lastDeathPosition.y,
+            this.lastDeathPosition.z
+          ));
+          console.log(`[移動] 現在位置: X=${currentPos.x.toFixed(2)}, Y=${currentPos.y.toFixed(2)}, Z=${currentPos.z.toFixed(2)} (目標まで: ${distance.toFixed(2)})`);
+          
+          if (distance < 3) {
+            clearInterval(moveInterval);
+            console.log(`[移動] 目標位置に到達しました`);
+          }
+        }
+      }, 1000); // 1秒ごとに座標を出力
+
+      // 30秒後にタイムアウト
+      setTimeout(() => {
+        clearInterval(moveInterval);
+      }, 30000);
     } catch (error) {
       console.error('[生存] 死亡位置への移動エラー:', error.message);
     }

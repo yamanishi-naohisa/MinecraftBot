@@ -1,6 +1,11 @@
+// 環境変数を最初に読み込む
+require('dotenv').config();
+
 const ConfigManager = require('./src/config/ConfigManager');
 const ConnectionManager = require('./src/managers/ConnectionManager');
 const ChatHandler = require('./src/handlers/ChatHandler');
+const AIIntegration = require('./src/managers/AIIntegration');
+const BuildingPlanner = require('./src/managers/BuildingPlanner');
 const Logger = require('./src/utils/Logger');
 const SurvivalManager = require('./src/utils/SurvivalManager');
 const TeleportManager = require('./src/utils/TeleportManager');
@@ -14,6 +19,8 @@ class MinecraftBuildingBot {
     this.survivalManager = null;
     this.teleportManager = null;
     this.itemCollectionManager = null;
+    this.aiIntegration = null;
+    this.buildingPlanner = null;
     this.bot = null;
     this.logger = new Logger();
     // ボットの状態管理
@@ -50,6 +57,12 @@ class MinecraftBuildingBot {
       
       // アイテム収集管理を初期化
       this.itemCollectionManager = new ItemCollectionManager(this.bot);
+      
+      // AI統合を初期化
+      this.aiIntegration = new AIIntegration(this.configManager);
+      
+      // 建築計画モジュールを初期化
+      this.buildingPlanner = new BuildingPlanner(this.configManager);
       
       // イベントリスナーの設定
       this.setupEventListeners();
@@ -333,29 +346,56 @@ class MinecraftBuildingBot {
         return;
       }
       
-      // 建築指示の場合も状態を更新
+      // 建築指示の処理
       this.isIdle = false;
       this.currentTask = 'building';
       
-      // メッセージ送信を非同期で実行し、エラーをキャッチ
       try {
-        const responseMessage = `了解しました！「${instruction}」を建築します。`;
+        const responseMessage = `了解しました！「${instruction}」を建築計画を作成します。`;
         console.log(`[デバッグ] 返信メッセージを送信: "${responseMessage}"`);
         this.chatHandler.sendResponse(responseMessage);
-        console.log(`[デバッグ] 返信メッセージ送信完了`);
-      } catch (error) {
-        console.error('チャット送信エラー:', error.message);
-        console.error('エラースタック:', error.stack);
+        
+        // AIコンテキストを構築
+        console.log(`[建築] AIコンテキストを構築中...`);
+        const context = this.aiIntegration.getContext(this.bot);
+        console.log(`[建築] コンテキスト構築完了: 位置(${context.botPosition.x}, ${context.botPosition.y}, ${context.botPosition.z})`);
+        
+        // AI APIを呼び出して建築計画を生成
+        console.log(`[建築] AIに建築計画を依頼中...`);
+        const aiResponse = await this.aiIntegration.generateBuildingPlan(instruction, context);
+        console.log(`[建築] AIからの応答を受信しました`);
+        
+        // 建築計画を生成
+        console.log(`[建築] 建築計画を生成中...`);
+        aiResponse.instruction = instruction; // 元の指示を保存
+        const buildingPlan = this.buildingPlanner.plan(aiResponse, context);
+        console.log(`[建築] 建築計画を生成しました: ID=${buildingPlan.id}, ブロック数=${buildingPlan.blocks.length}`);
+        
+        // 建築計画をログに出力（デバッグ用）
+        console.log(`[建築計画] タイプ: ${buildingPlan.buildingType}`);
+        console.log(`[建築計画] 寸法: ${buildingPlan.dimensions.width}x${buildingPlan.dimensions.height}x${buildingPlan.dimensions.depth}`);
+        console.log(`[建築計画] 使用材料タイプ: ${buildingPlan.materialTypes.join(', ')}`);
+        console.log(`[建築計画] 必要材料:`);
+        buildingPlan.materials.forEach(req => {
+          console.log(`  - ${req.blockType}: ${req.quantity}個`);
+        });
+        
+        // 建築計画を保存（Phase 3で実行予定）
+        // TODO: Phase 3で建築実行を実装
+        this.chatHandler.sendResponse(`建築計画を作成しました！`);
+        this.chatHandler.sendResponse(`タイプ: ${buildingPlan.buildingType}, ブロック数: ${buildingPlan.blocks.length}個`);
+        this.chatHandler.sendResponse(`必要材料: ${buildingPlan.materials.map(m => `${m.blockType} x${m.quantity}`).join(', ')}`);
+        this.chatHandler.sendResponse(`（Phase 3で実際の建築実行を実装予定）`);
+        
         this.isIdle = true;
         this.currentTask = null;
-        // エラーが発生してもボットを切断しない
+      } catch (error) {
+        console.error('建築指示処理エラー:', error.message);
+        console.error('エラースタック:', error.stack);
+        this.chatHandler.sendResponse(`申し訳ありません。建築計画の生成に失敗しました: ${error.message}`);
+        this.isIdle = true;
+        this.currentTask = null;
       }
-      
-      // TODO: Phase 2でAI統合と建築実行を実装
-      // 1. AIコンテキストの構築
-      // 2. AI API呼び出し
-      // 3. 建築計画の生成
-      // 4. 建築実行
     } catch (error) {
       console.error('建築指示処理エラー:', error.message);
       console.error('エラースタック:', error.stack);
