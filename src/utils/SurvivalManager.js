@@ -291,9 +291,11 @@ class SurvivalManager {
     try {
       const BlockFinder = require('./BlockFinder');
       const ItemCollector = require('./ItemCollector');
+      const ToolManager = require('./ToolManager');
       
       const finder = new BlockFinder(this.bot);
-      const collector = new ItemCollector(this.bot);
+      const toolManager = new ToolManager(this.bot);
+      const collector = new ItemCollector(this.bot, toolManager);
 
       // ブロックタイプを取得
       const blockTypes = finder.getBlockTypesForItem(materialName);

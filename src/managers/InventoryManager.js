@@ -13,8 +13,8 @@ class InventoryManager {
   constructor(bot, userConfirmation = null, logger = null) {
     this.bot = bot;
     this.blockFinder = new BlockFinder(bot);
-    this.itemCollector = new ItemCollector(bot);
     this.toolManager = new ToolManager(bot);
+    this.itemCollector = new ItemCollector(bot, this.toolManager); // ToolManagerを渡す
     this.userConfirmation = userConfirmation;
     this.logger = logger;
     

@@ -7,11 +7,12 @@ const collectBlock = require('mineflayer-collectblock').plugin;
 const Vec3 = require('vec3');
 
 class ItemCollector {
-  constructor(bot) {
+  constructor(bot, toolManager = null) {
     this.bot = bot;
     // collectblockプラグインをロード
     this.bot.loadPlugin(collectBlock);
     this.isCollecting = false;
+    this.toolManager = toolManager;
   }
 
   /**
@@ -50,13 +51,37 @@ class ItemCollector {
         }
 
         try {
-          console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);
-          
           // ブロックまでの距離を確認（遠すぎる場合はスキップ）
           const distance = this.bot.entity.position.distanceTo(blockPos);
           if (distance > 32) {
             console.log(`[収集] ブロックが遠すぎます（距離: ${distance.toFixed(2)}）。スキップします。`);
             continue;
+          }
+
+          // 必要な道具を確認・装備
+          let toolInfo = '素手';
+          if (this.toolManager) {
+            const requiredTool = this.toolManager.getRequiredTool(block.type);
+            if (requiredTool) {
+              const hasTool = this.toolManager.hasTool(requiredTool);
+              if (hasTool) {
+                await this.toolManager.equipTool(requiredTool);
+                const equippedItem = this.bot.inventory.slots[this.bot.getEquipmentDestSlot('hand')];
+                toolInfo = equippedItem ? equippedItem.name : `${requiredTool}（装備失敗）`;
+                console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);
+                console.log(`[収集] 使用道具: ${toolInfo}`);
+              } else {
+                console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);
+                console.log(`[収集] 警告: ${block.type}を破壊するには${requiredTool}が必要ですが、所持していません。素手で試行します（失敗する可能性があります）`);
+                toolInfo = `素手（${requiredTool}が必要）`;
+              }
+            } else {
+              console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);
+              console.log(`[収集] 使用道具: ${toolInfo}（道具不要）`);
+            }
+          } else {
+            console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);
+            console.log(`[収集] 使用道具: ${toolInfo}（ToolManager未設定）`);
           }
           
           // ブロックを破壊（タイムアウトを設定）
@@ -85,10 +110,17 @@ class ItemCollector {
           }
         } catch (error) {
           const errorMsg = error.message || error.toString();
+          console.error(`[収集] ブロック破壊エラー (${block.position.x}, ${block.position.y}, ${block.position.z}):`, errorMsg);
+          console.error(`[収集] エラー詳細: ブロックタイプ=${block.type}, 使用道具=${toolInfo}, 距離=${distance.toFixed(2)}`);
+          
           if (errorMsg.includes('timeout') || errorMsg.includes('タイムアウト') || errorMsg.includes('Took to long')) {
-            console.log(`[収集] ブロック到達タイムアウト (${block.position.x}, ${block.position.y}, ${block.position.z})。スキップします。`);
+            console.log(`[収集] ブロック到達タイムアウト。スキップします。`);
+          } else if (errorMsg.includes('goal was changed') || errorMsg.includes('Goal was changed')) {
+            console.log(`[収集] パスファインディングの目標が変更されました（他のタスクが優先された可能性があります）。スキップします。`);
+          } else if (errorMsg.includes('cannot break') || errorMsg.includes('Cannot break')) {
+            console.log(`[収集] ブロックを破壊できません（道具が不足している可能性があります）。`);
           } else {
-            console.error(`[収集] ブロック破壊エラー (${block.position.x}, ${block.position.y}, ${block.position.z}):`, errorMsg);
+            console.log(`[収集] その他のエラー。スキップします。`);
           }
           // エラーが発生しても次のブロックを試行
           continue;

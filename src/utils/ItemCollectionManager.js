@@ -7,11 +7,14 @@ const BlockFinder = require('./BlockFinder');
 const ItemCollector = require('./ItemCollector');
 const ItemDelivery = require('./ItemDelivery');
 
+const ToolManager = require('./ToolManager');
+
 class ItemCollectionManager {
   constructor(bot) {
     this.bot = bot;
     this.blockFinder = new BlockFinder(bot);
-    this.itemCollector = new ItemCollector(bot);
+    this.toolManager = new ToolManager(bot);
+    this.itemCollector = new ItemCollector(bot, this.toolManager);
     this.itemDelivery = new ItemDelivery(bot);
   }
 
