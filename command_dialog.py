@@ -271,29 +271,38 @@ class CommandDialog:
             
             # npm startを実行
             if platform.system() == 'Windows':
-                # Windowsの場合、cmd経由で実行
+                # Windowsの場合、新しいコンソールウィンドウで実行
+                # stdout/stderrをNoneにして、コンソールに直接出力されるようにする
                 self.bot_process = subprocess.Popen(
-                    ['cmd', '/c', 'npm', 'start'],
+                    ['cmd', '/c', 'start', 'cmd', '/k', 'npm', 'start'],
                     cwd=self.project_dir,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    creationflags=subprocess.CREATE_NEW_CONSOLE
+                    stdout=None,
+                    stderr=None,
+                    stdin=None,
+                    creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
                 )
             else:
                 # Unix系の場合
                 self.bot_process = subprocess.Popen(
                     ['npm', 'start'],
                     cwd=self.project_dir,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
+                    stdout=None,
+                    stderr=None,
+                    stdin=None
                 )
+            
+            # 少し待ってからプロセスの状態を確認
+            def check_after_start():
+                import time
+                time.sleep(2)  # 2秒待つ
+                self.root.after(0, self._verify_bot_started)
+            
+            threading.Thread(target=check_after_start, daemon=True).start()
             
             self.bot_stop_button.config(state=tk.NORMAL)
             self.bot_status_label.config(text='状態: 起動中...', foreground='orange')
             self.log_message(f'Bot起動コマンドを実行しました (作業ディレクトリ: {self.project_dir})')
-            
-            # プロセス監視スレッド
-            threading.Thread(target=self._monitor_bot_process, daemon=True).start()
+            self.log_message('新しいコンソールウィンドウでBotが起動します')
             
         except Exception as e:
             messagebox.showerror('エラー', f'Bot起動エラー: {e}')
@@ -301,19 +310,26 @@ class CommandDialog:
             self.bot_status_label.config(text='状態: 起動失敗', foreground='red')
             self.log_message(f'Bot起動エラー: {e}')
     
-    def _monitor_bot_process(self):
-        """Botプロセスを監視"""
-        if self.bot_process:
-            self.bot_process.wait()
-            self.root.after(0, lambda: self._on_bot_process_exit())
+    def _verify_bot_started(self):
+        """Botが正常に起動したか確認"""
+        # nodeプロセスが実行中か確認
+        try:
+            if platform.system() == 'Windows':
+                result = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq node.exe'], 
+                                      capture_output=True, text=True, timeout=3)
+                if 'node.exe' in result.stdout:
+                    self.bot_status_label.config(text='状態: 実行中', foreground='green')
+                    self.log_message('Botが正常に起動しました')
+                else:
+                    # プロセスが見つからない場合、起動に失敗した可能性
+                    if self.bot_process and self.bot_process.poll() is not None:
+                        self.bot_status_label.config(text='状態: 起動失敗', foreground='red')
+                        self.bot_start_button.config(state=tk.NORMAL)
+                        self.bot_stop_button.config(state=tk.DISABLED)
+                        self.log_message('警告: Botプロセスが見つかりません。コンソールウィンドウでエラーを確認してください。')
+        except Exception as e:
+            self.log_message(f'プロセス確認エラー: {e}')
     
-    def _on_bot_process_exit(self):
-        """Botプロセス終了時の処理"""
-        self.bot_process = None
-        self.bot_start_button.config(state=tk.NORMAL)
-        self.bot_stop_button.config(state=tk.DISABLED)
-        self.bot_status_label.config(text='状態: 停止', foreground='gray')
-        self.log_message('Botが停止しました')
     
     def stop_bot(self):
         """Botを停止"""
@@ -439,21 +455,34 @@ class CommandDialog:
     def check_processes(self):
         """プロセスの状態を確認"""
         def check():
-            # Botプロセスの状態
-            if self.bot_process:
-                if self.bot_process.poll() is None:
-                    # 実行中
-                    self.bot_status_label.config(text='状態: 実行中', foreground='green')
-                    self.bot_start_button.config(state=tk.DISABLED)
-                    self.bot_stop_button.config(state=tk.NORMAL)
+            # Botプロセスの状態（nodeプロセスで確認）
+            try:
+                if platform.system() == 'Windows':
+                    result = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq node.exe'], 
+                                          capture_output=True, text=True, timeout=2)
+                    node_running = 'node.exe' in result.stdout
                 else:
-                    # 終了
-                    self.bot_process = None
-                    self.bot_status_label.config(text='状態: 停止', foreground='gray')
-                    self.bot_start_button.config(state=tk.NORMAL)
-                    self.bot_stop_button.config(state=tk.DISABLED)
-            else:
-                self.bot_status_label.config(text='状態: 未起動', foreground='gray')
+                    result = subprocess.run(['pgrep', '-f', 'node.*index.js'], 
+                                          capture_output=True, timeout=2)
+                    node_running = result.returncode == 0
+                
+                if node_running:
+                    # nodeプロセスが実行中
+                    if self.bot_status_label.cget('text') != '状態: 実行中':
+                        self.bot_status_label.config(text='状態: 実行中', foreground='green')
+                        self.bot_start_button.config(state=tk.DISABLED)
+                        self.bot_stop_button.config(state=tk.NORMAL)
+                else:
+                    # nodeプロセスが停止
+                    if self.bot_process:
+                        self.bot_process = None
+                    if self.bot_status_label.cget('text') != '状態: 未起動':
+                        self.bot_status_label.config(text='状態: 未起動', foreground='gray')
+                        self.bot_start_button.config(state=tk.NORMAL)
+                        self.bot_stop_button.config(state=tk.DISABLED)
+            except Exception as e:
+                # エラーは無視（プロセス確認が失敗しても続行）
+                pass
             
             # クライアントプロセスの状態
             if self.client_process:
