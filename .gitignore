@@ -27,3 +27,7 @@ Thumbs.db
 dist/
 build/
 
+# Command history and files
+command_history.json
+commands.txt
+
