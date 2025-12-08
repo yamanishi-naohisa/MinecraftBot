@@ -6,6 +6,8 @@ const ConnectionManager = require('./src/managers/ConnectionManager');
 const ChatHandler = require('./src/handlers/ChatHandler');
 const AIIntegration = require('./src/managers/AIIntegration');
 const BuildingPlanner = require('./src/managers/BuildingPlanner');
+const InventoryManager = require('./src/managers/InventoryManager');
+const BuildingExecutor = require('./src/managers/BuildingExecutor');
 const Logger = require('./src/utils/Logger');
 const SurvivalManager = require('./src/utils/SurvivalManager');
 const TeleportManager = require('./src/utils/TeleportManager');
@@ -21,6 +23,8 @@ class MinecraftBuildingBot {
     this.itemCollectionManager = null;
     this.aiIntegration = null;
     this.buildingPlanner = null;
+    this.inventoryManager = null;
+    this.buildingExecutor = null;
     this.bot = null;
     this.logger = new Logger();
     // ボットの状態管理
@@ -63,6 +67,12 @@ class MinecraftBuildingBot {
       
       // 建築計画モジュールを初期化
       this.buildingPlanner = new BuildingPlanner(this.configManager);
+      
+      // インベントリ管理を初期化
+      this.inventoryManager = new InventoryManager(this.bot);
+      
+      // 建築実行モジュールを初期化
+      this.buildingExecutor = new BuildingExecutor(this.bot, this.logger);
       
       // イベントリスナーの設定
       this.setupEventListeners();
@@ -380,12 +390,57 @@ class MinecraftBuildingBot {
           this.logger.info(`  - ${req.blockType}: ${req.quantity}個`);
         });
         
-        // 建築計画を保存（Phase 3で実行予定）
-        // TODO: Phase 3で建築実行を実装
+        // Phase 3: 建築実行
         this.chatHandler.sendResponse(`建築計画を作成しました！`);
         this.chatHandler.sendResponse(`タイプ: ${buildingPlan.buildingType}, ブロック数: ${buildingPlan.blocks.length}個`);
         this.chatHandler.sendResponse(`必要材料: ${buildingPlan.materials.map(m => `${m.blockType} x${m.quantity}`).join(', ')}`);
-        this.chatHandler.sendResponse(`（Phase 3で実際の建築実行を実装予定）`);
+        
+        // 材料を確認
+        this.logger.building('材料を確認中...');
+        const materialCheck = this.inventoryManager.checkMaterials(buildingPlan.materials);
+        
+        if (!materialCheck.hasAll) {
+          this.logger.building('材料が不足しています。収集を開始します...');
+          this.chatHandler.sendResponse(`材料が不足しています。収集を開始します...`);
+          
+          const collected = await this.inventoryManager.collectMissingMaterials(materialCheck.missing);
+          if (!collected) {
+            this.chatHandler.sendResponse(`申し訳ありません。必要な材料を収集できませんでした。`);
+            this.isIdle = true;
+            this.currentTask = null;
+            return;
+          }
+          
+          this.chatHandler.sendResponse(`材料の収集が完了しました！`);
+        }
+        
+        // 建築を実行
+        this.logger.building('建築を開始します...');
+        this.chatHandler.sendResponse(`建築を開始します...`);
+        
+        const basePosition = {
+          x: Math.floor(context.botPosition.x),
+          y: Math.floor(context.botPosition.y),
+          z: Math.floor(context.botPosition.z)
+        };
+        
+        // 進捗コールバック
+        const progressCallback = (placed, total) => {
+          if (placed % 10 === 0 || placed === total) {
+            const percentage = ((placed / total) * 100).toFixed(1);
+            this.logger.building(`建築進捗: ${placed}/${total} (${percentage}%)`);
+          }
+        };
+        
+        const result = await this.buildingExecutor.execute(buildingPlan, basePosition, progressCallback);
+        
+        if (result.success) {
+          this.chatHandler.sendResponse(`建築が完了しました！ ${result.placed}個のブロックを配置しました。`);
+          this.logger.building(`建築完了: ${result.placed}個のブロックを配置しました`);
+        } else {
+          this.chatHandler.sendResponse(`建築が完了しましたが、${result.failed}個のブロック配置に失敗しました。`);
+          this.logger.building(`建築完了: ${result.placed}個成功、${result.failed}個失敗`);
+        }
         
         this.isIdle = true;
         this.currentTask = null;
