@@ -408,39 +408,43 @@ class CommandDialog:
             self.log_message(f'ログファイルを開くエラー: {e}')
     
     def check_processes(self):
-        """プロセスの状態を確認"""
-        def check():
-            # Botプロセスの状態（nodeプロセスで確認）
+        """プロセスの状態を確認（非同期）"""
+        def check_in_thread():
+            """別スレッドでプロセス確認"""
             try:
                 if platform.system() == 'Windows':
                     result = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq node.exe'], 
-                                          capture_output=True, text=True, timeout=2)
+                                          capture_output=True, text=True, timeout=1)
                     node_running = 'node.exe' in result.stdout
                 else:
                     result = subprocess.run(['pgrep', '-f', 'node.*index.js'], 
-                                          capture_output=True, timeout=2)
+                                          capture_output=True, timeout=1)
                     node_running = result.returncode == 0
                 
+                # UI更新はメインスレッドで実行
+                current_status = self.bot_status_label.cget('text')
                 if node_running:
-                    # nodeプロセスが実行中
-                    if self.bot_status_label.cget('text') != '状態: 実行中':
-                        self.bot_status_label.config(text='状態: 実行中', foreground='green')
-                        self.bot_start_button.config(state=tk.DISABLED)
-                        self.bot_stop_button.config(state=tk.NORMAL)
+                    if current_status != '状態: 実行中':
+                        self.root.after(0, lambda: self.bot_status_label.config(text='状態: 実行中', foreground='green'))
+                        self.root.after(0, lambda: self.bot_start_button.config(state=tk.DISABLED))
+                        self.root.after(0, lambda: self.bot_stop_button.config(state=tk.NORMAL))
                 else:
-                    # nodeプロセスが停止
                     if self.bot_process:
                         self.bot_process = None
-                    if self.bot_status_label.cget('text') != '状態: 未起動':
-                        self.bot_status_label.config(text='状態: 未起動', foreground='gray')
-                        self.bot_start_button.config(state=tk.NORMAL)
-                        self.bot_stop_button.config(state=tk.DISABLED)
-            except Exception as e:
-                # エラーは無視（プロセス確認が失敗しても続行）
+                    if current_status != '状態: 未起動':
+                        self.root.after(0, lambda: self.bot_status_label.config(text='状態: 未起動', foreground='gray'))
+                        self.root.after(0, lambda: self.bot_start_button.config(state=tk.NORMAL))
+                        self.root.after(0, lambda: self.bot_stop_button.config(state=tk.DISABLED))
+            except Exception:
+                # エラーは無視
                 pass
             
-            # 2秒後に再確認
-            self.root.after(2000, check)
+            # 5秒後に再確認（間隔を長く）
+            self.root.after(5000, lambda: threading.Thread(target=check_in_thread, daemon=True).start())
+        
+        def check():
+            # 別スレッドで実行
+            threading.Thread(target=check_in_thread, daemon=True).start()
         
         check()
     
@@ -545,22 +549,74 @@ class CommandDialog:
         self.log_text.see(tk.END)
         self.log_text.config(state=tk.DISABLED)
     
-    def check_status(self):
-        """Botのステータスを確認"""
-        def check():
+    def check_server_status(self):
+        """サーバーの状態を確認（非同期）"""
+        def check_in_thread():
+            """別スレッドでサーバー状態確認"""
             try:
-                response = requests.get(f'{self.bot_url}/status', timeout=2)
+                server_config = self.config.get('server', {})
+                host = server_config.get('host', 'localhost')
+                port = server_config.get('port', 25565)
+                
+                # ソケット接続を試行してサーバーが起動しているか確認
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(0.5)  # タイムアウトを短く（0.5秒）
+                
+                try:
+                    result = sock.connect_ex((host, port))
+                    sock.close()
+                    
+                    # UI更新はメインスレッドで実行
+                    current_status = self.server_status_label.cget('text')
+                    if result == 0:
+                        # 接続成功 = サーバー起動中
+                        if current_status != '状態: 起動中':
+                            self.root.after(0, lambda: self.server_status_label.config(text='状態: 起動中', foreground='green'))
+                    else:
+                        # 接続失敗 = サーバー停止中
+                        if current_status != '状態: 停止中':
+                            self.root.after(0, lambda: self.server_status_label.config(text='状態: 停止中', foreground='red'))
+                except Exception:
+                    sock.close()
+                    current_status = self.server_status_label.cget('text')
+                    if current_status != '状態: 停止中':
+                        self.root.after(0, lambda: self.server_status_label.config(text='状態: 停止中', foreground='red'))
+            except Exception:
+                # エラー時は状態を変更しない（前回の状態を維持）
+                pass
+            
+            # 5秒後に再確認（間隔を長く）
+            self.root.after(5000, lambda: threading.Thread(target=check_in_thread, daemon=True).start())
+        
+        def check():
+            # 別スレッドで実行
+            threading.Thread(target=check_in_thread, daemon=True).start()
+        
+        check()
+    
+    def check_status(self):
+        """Botのステータスを確認（非同期）"""
+        def check_in_thread():
+            """別スレッドでBot状態確認"""
+            try:
+                response = requests.get(f'{self.bot_url}/status', timeout=1)  # タイムアウトを短く
                 if response.status_code == 200:
                     data = response.json()
                     status_text = f"接続中 - Bot: {data.get('bot', 'unknown')}"
-                    self.status_label.config(text=status_text, foreground='green')
+                    # UI更新はメインスレッドで実行
+                    self.root.after(0, lambda: self.status_label.config(text=status_text, foreground='green'))
                 else:
-                    self.status_label.config(text='接続エラー', foreground='red')
+                    self.root.after(0, lambda: self.status_label.config(text='接続エラー', foreground='red'))
             except:
-                self.status_label.config(text='接続エラー', foreground='red')
+                # エラー時は状態を変更しない（前回の状態を維持）
+                pass
             
-            # 5秒後に再確認
-            self.root.after(5000, check)
+            # 10秒後に再確認（間隔を長く）
+            self.root.after(10000, lambda: threading.Thread(target=check_in_thread, daemon=True).start())
+        
+        def check():
+            # 別スレッドで実行
+            threading.Thread(target=check_in_thread, daemon=True).start()
         
         check()
     
