@@ -102,9 +102,7 @@ class MinecraftBuildingBot {
       this.logger.success('=== 初期化完了 ===');
       this.logger.info(`ボット名: ${this.bot.username}`);
       this.logger.info(`サーバー: ${config.server.host}:${config.server.port}`);
-      if (commandMode !== 'none') {
-        this.logger.info(`コマンドモード: ${commandMode}`);
-      }
+      this.logger.info(`HTTPサーバー: http://localhost:${port}`);
       
     } catch (error) {
       this.logger.error('初期化エラー:', error);
