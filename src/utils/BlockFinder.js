@@ -3,6 +3,8 @@
  * 周辺のブロックを検索して、指定されたブロックタイプを見つける
  */
 
+const Vec3 = require('vec3');
+
 class BlockFinder {
   constructor(bot) {
     this.bot = bot;
@@ -31,12 +33,13 @@ class BlockFinder {
     for (let x = startX; x <= endX && foundBlocks.length < maxCount; x++) {
       for (let y = startY; y <= endY && foundBlocks.length < maxCount; y++) {
         for (let z = startZ; z <= endZ && foundBlocks.length < maxCount; z++) {
-          const block = this.bot.blockAt(new this.bot.vec3(x, y, z));
+          const pos = new Vec3(x, y, z);
+          const block = this.bot.blockAt(pos);
           
           if (block) {
             const blockName = block.name;
             if (types.includes(blockName)) {
-              const distance = botPos.distanceTo(new this.bot.vec3(x, y, z));
+              const distance = botPos.distanceTo(pos);
               foundBlocks.push({
                 position: { x, y, z },
                 type: blockName,

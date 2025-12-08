@@ -4,6 +4,7 @@
  */
 
 const collectBlock = require('mineflayer-collectblock').plugin;
+const Vec3 = require('vec3');
 
 class ItemCollector {
   constructor(bot) {
@@ -40,7 +41,7 @@ class ItemCollector {
 
       for (let i = 0; i < blocks.length && collectedCount < targetQuantity; i++) {
         const block = blocks[i];
-        const blockPos = new this.bot.vec3(block.position.x, block.position.y, block.position.z);
+        const blockPos = new Vec3(block.position.x, block.position.y, block.position.z);
         const blockAtPos = this.bot.blockAt(blockPos);
 
         if (!blockAtPos) {
@@ -51,8 +52,20 @@ class ItemCollector {
         try {
           console.log(`[収集] ブロック破壊中: (${block.position.x}, ${block.position.y}, ${block.position.z}) - ${block.type}`);
           
-          // ブロックを破壊
-          await this.bot.collectBlock.collect(blockAtPos);
+          // ブロックまでの距離を確認（遠すぎる場合はスキップ）
+          const distance = this.bot.entity.position.distanceTo(blockPos);
+          if (distance > 32) {
+            console.log(`[収集] ブロックが遠すぎます（距離: ${distance.toFixed(2)}）。スキップします。`);
+            continue;
+          }
+          
+          // ブロックを破壊（タイムアウトを設定）
+          const collectPromise = this.bot.collectBlock.collect(blockAtPos);
+          const timeoutPromise = new Promise((_, reject) => 
+            setTimeout(() => reject(new Error('タイムアウト')), 10000)
+          );
+          
+          await Promise.race([collectPromise, timeoutPromise]);
           
           // 少し待ってからアイテム数を確認
           await new Promise(resolve => setTimeout(resolve, 500));
@@ -71,7 +84,12 @@ class ItemCollector {
             break;
           }
         } catch (error) {
-          console.error(`[収集] ブロック破壊エラー (${block.position.x}, ${block.position.y}, ${block.position.z}):`, error.message);
+          const errorMsg = error.message || error.toString();
+          if (errorMsg.includes('timeout') || errorMsg.includes('タイムアウト') || errorMsg.includes('Took to long')) {
+            console.log(`[収集] ブロック到達タイムアウト (${block.position.x}, ${block.position.y}, ${block.position.z})。スキップします。`);
+          } else {
+            console.error(`[収集] ブロック破壊エラー (${block.position.x}, ${block.position.y}, ${block.position.z}):`, errorMsg);
+          }
           // エラーが発生しても次のブロックを試行
           continue;
         }
