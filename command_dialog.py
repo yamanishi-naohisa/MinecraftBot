@@ -21,7 +21,24 @@ import platform
 class CommandDialog:
     def __init__(self, bot_url='http://localhost:3000', project_dir=None):
         self.bot_url = bot_url
-        self.project_dir = project_dir or os.path.dirname(os.path.abspath(__file__))
+        
+        # プロジェクトディレクトリの決定
+        if project_dir:
+            self.project_dir = os.path.abspath(project_dir)
+        else:
+            # スクリプトファイルの場所からプロジェクトルートを探す
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            # package.jsonがあるディレクトリを探す
+            current_dir = script_dir
+            while current_dir != os.path.dirname(current_dir):  # ルートに到達するまで
+                if os.path.exists(os.path.join(current_dir, 'package.json')):
+                    self.project_dir = current_dir
+                    break
+                current_dir = os.path.dirname(current_dir)
+            else:
+                # package.jsonが見つからない場合はスクリプトのディレクトリを使用
+                self.project_dir = script_dir
+        
         self.history_file = os.path.join(self.project_dir, 'command_history.json')
         self.config_file = os.path.join(self.project_dir, 'config.yaml')
         self.command_history = self.load_history()
@@ -30,6 +47,9 @@ class CommandDialog:
         # プロセス管理
         self.bot_process = None
         self.client_process = None
+        
+        # プロジェクトディレクトリをログに出力
+        print(f'プロジェクトディレクトリ: {self.project_dir}')
         
         # GUIの初期化
         self.root = tk.Tk()
@@ -241,16 +261,26 @@ class CommandDialog:
             self.log_message('Botを起動中...')
             self.bot_start_button.config(state=tk.DISABLED)
             
+            # プロジェクトディレクトリの確認
+            if not os.path.exists(self.project_dir):
+                raise Exception(f'プロジェクトディレクトリが見つかりません: {self.project_dir}')
+            
+            package_json = os.path.join(self.project_dir, 'package.json')
+            if not os.path.exists(package_json):
+                raise Exception(f'package.jsonが見つかりません: {package_json}')
+            
             # npm startを実行
             if platform.system() == 'Windows':
+                # Windowsの場合、cmd経由で実行
                 self.bot_process = subprocess.Popen(
-                    ['npm', 'start'],
+                    ['cmd', '/c', 'npm', 'start'],
                     cwd=self.project_dir,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     creationflags=subprocess.CREATE_NEW_CONSOLE
                 )
             else:
+                # Unix系の場合
                 self.bot_process = subprocess.Popen(
                     ['npm', 'start'],
                     cwd=self.project_dir,
@@ -260,7 +290,7 @@ class CommandDialog:
             
             self.bot_stop_button.config(state=tk.NORMAL)
             self.bot_status_label.config(text='状態: 起動中...', foreground='orange')
-            self.log_message('Bot起動コマンドを実行しました')
+            self.log_message(f'Bot起動コマンドを実行しました (作業ディレクトリ: {self.project_dir})')
             
             # プロセス監視スレッド
             threading.Thread(target=self._monitor_bot_process, daemon=True).start()
@@ -268,6 +298,7 @@ class CommandDialog:
         except Exception as e:
             messagebox.showerror('エラー', f'Bot起動エラー: {e}')
             self.bot_start_button.config(state=tk.NORMAL)
+            self.bot_status_label.config(text='状態: 起動失敗', foreground='red')
             self.log_message(f'Bot起動エラー: {e}')
     
     def _monitor_bot_process(self):
