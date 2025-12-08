@@ -64,13 +64,14 @@ class UserConfirmation {
 
       // 確認メッセージを送信
       this.chatHandler.sendResponse(question);
-      this.chatHandler.sendResponse('「はい」または「いいえ」でお答えください。');
+      this.chatHandler.sendResponse('「はい」/「いいえ」、または「y」/「n」でお答えください。');
+      this.chatHandler.sendResponse('（30秒以内に応答がない場合は「はい」とみなします）');
 
-      // タイムアウトを設定
+      // タイムアウトを設定（デフォルトで「はい」とみなす）
       const timeoutHandle = setTimeout(() => {
         this.pendingConfirmations.delete(username);
-        this.chatHandler.sendResponse('確認がタイムアウトしました。処理をキャンセルします。');
-        resolve(false);
+        this.chatHandler.sendResponse('応答がなかったため、続行します。');
+        resolve(true); // デフォルトで「はい」
       }, timeout);
 
       // 確認を保存
@@ -89,13 +90,20 @@ class UserConfirmation {
    * @returns {boolean} 肯定応答かどうか
    */
   isPositiveResponse(message) {
+    const lowerMessage = message.toLowerCase().trim();
+    
+    // 短い応答（y/n、+/-など）
+    if (lowerMessage === 'y' || lowerMessage === '+' || lowerMessage === '1') {
+      return true;
+    }
+    
     const positiveKeywords = [
       'はい', 'yes', 'ok', 'okay', '作成', '作る', '探す', '探して', 
       '移動', '移動して', 'いい', '良い', 'よし', '了解', '承知',
-      'やる', '実行', 'する', 'やります', '実行します'
+      'やる', '実行', 'する', 'やります', '実行します', 'お願い', 'お願いします'
     ];
     
-    return positiveKeywords.some(keyword => message.includes(keyword));
+    return positiveKeywords.some(keyword => lowerMessage.includes(keyword));
   }
 
   /**
@@ -104,12 +112,19 @@ class UserConfirmation {
    * @returns {boolean} 否定応答かどうか
    */
   isNegativeResponse(message) {
+    const lowerMessage = message.toLowerCase().trim();
+    
+    // 短い応答（n、-など）
+    if (lowerMessage === 'n' || lowerMessage === '-' || lowerMessage === '0') {
+      return true;
+    }
+    
     const negativeKeywords = [
       'いいえ', 'no', 'キャンセル', 'やめる', 'やらない', 'しない',
       '不要', 'いらない', 'だめ', 'ダメ', '無理', 'できない'
     ];
     
-    return negativeKeywords.some(keyword => message.includes(keyword));
+    return negativeKeywords.some(keyword => lowerMessage.includes(keyword));
   }
 
   /**

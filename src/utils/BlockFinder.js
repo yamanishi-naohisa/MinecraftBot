@@ -116,7 +116,14 @@ class BlockFinder {
         
         if (block) {
           const blockName = block.name;
-          if (types.includes(blockName)) {
+          // 完全一致または部分一致でチェック（代替材料に対応）
+          const matches = types.some(type => {
+            return blockName === type || 
+                   blockName.includes(type) || 
+                   type.includes(blockName);
+          });
+          
+          if (matches) {
             foundBlocks.push({
               position: { x: candidate.x, y: candidate.y, z: candidate.z },
               type: blockName,

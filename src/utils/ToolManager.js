@@ -241,42 +241,63 @@ class ToolManager {
         }
       }
 
-      // 材料を確認
-      const materialItems = this.bot.inventory.items().find(item => {
-        return item.name.includes(materials.material.name);
-      });
-      const materialCount = materialItems ? materialItems.count : 0;
+      // 材料を確認（代替材料も含めて）
+      const alternatives = materials.material.alternatives || [materials.material.name];
+      let materialCount = 0;
+      let foundMaterialName = null;
+      
+      // 代替材料を含めて確認
+      for (const altName of alternatives) {
+        const materialItems = this.bot.inventory.items().find(item => {
+          return item.name === altName || item.name.includes(altName) || altName.includes(item.name);
+        });
+        if (materialItems) {
+          materialCount += materialItems.count;
+          if (!foundMaterialName) {
+            foundMaterialName = altName;
+          }
+        }
+      }
       
       if (materialCount < materials.material.count) {
         const needed = materials.material.count - materialCount;
-        const materialName = materials.material.name;
         
-        // 循環参照をチェック
-        const materialKey = `${materialName}_${needed}`;
-        if (processingMaterials.has(materialKey)) {
-          logError(`${materialName}の収集が循環参照を検出しました`);
-          return false;
+        // 代替材料を順番に試す
+        let collected = false;
+        for (const altName of alternatives) {
+          // 循環参照をチェック
+          const materialKey = `${altName}_${needed}`;
+          if (processingMaterials.has(materialKey)) {
+            continue; // スキップ
+          }
+          
+          processingMaterials.add(materialKey);
+          
+          try {
+            log(`${altName}が${needed}個不足しています。収集します...`);
+            
+            // 材料を収集（再帰的）
+            collected = await inventoryManager.collectMaterialRecursive(
+              altName,
+              needed,
+              username,
+              processingMaterials
+            );
+            
+            if (collected) {
+              foundMaterialName = altName;
+              break; // 成功したら終了
+            }
+          } catch (error) {
+            logError(`${altName}の収集エラー:`, error.message);
+          } finally {
+            processingMaterials.delete(materialKey);
+          }
         }
         
-        processingMaterials.add(materialKey);
-        
-        try {
-          log(`${materialName}が${needed}個不足しています。収集します...`);
-          
-          // 材料を収集（再帰的）
-          const collected = await inventoryManager.collectMaterialRecursive(
-            materialName,
-            needed,
-            username,
-            processingMaterials
-          );
-          
-          if (!collected) {
-            logError(`${materialName}の収集に失敗しました`);
-            return false;
-          }
-        } finally {
-          processingMaterials.delete(materialKey);
+        if (!collected) {
+          logError(`材料の収集に失敗しました（試した材料: ${alternatives.join(', ')}）`);
+          return false;
         }
       }
 
@@ -368,21 +389,33 @@ class ToolManager {
   /**
    * 道具に必要な材料を取得
    * @param {string} toolType - 道具タイプ
-   * @returns {Object|null} 材料情報 {stick: 1, material: {name: 'cobblestone', count: 3}}
+   * @returns {Object|null} 材料情報 {stick: 1, material: {name: 'cobblestone', count: 3, alternatives: [...]}}
    */
   getToolMaterials(toolType) {
     const materials = {
       'pickaxe': {
         stick: 2,
-        material: { name: 'cobblestone', count: 3 }
+        material: { 
+          name: 'cobblestone', 
+          count: 3,
+          alternatives: ['cobblestone', 'stone', 'granite', 'diorite', 'andesite'] // 代替可能な材料
+        }
       },
       'axe': {
         stick: 2,
-        material: { name: 'planks', count: 3 }
+        material: { 
+          name: 'planks', 
+          count: 3,
+          alternatives: ['oak_planks', 'spruce_planks', 'birch_planks', 'jungle_planks', 'acacia_planks', 'dark_oak_planks', 'mangrove_planks', 'cherry_planks']
+        }
       },
       'shovel': {
         stick: 2,
-        material: { name: 'cobblestone', count: 1 }
+        material: { 
+          name: 'cobblestone', 
+          count: 1,
+          alternatives: ['cobblestone', 'stone', 'granite', 'diorite', 'andesite']
+        }
       }
     };
 

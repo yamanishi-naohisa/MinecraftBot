@@ -265,15 +265,32 @@ class InventoryManager {
       const logNeeded = Math.ceil(needed / 4); // 木1個で木の板4個
       log(`木の板を作成するために木を${logNeeded}個収集します...`);
       
-      const logCollected = await this.collectMaterialRecursive('oak_log', logNeeded, username, processingMaterials);
+      // 代替可能な木の種類をすべて試す
+      const logTypes = ['oak_log', 'spruce_log', 'birch_log', 'jungle_log', 'acacia_log', 'dark_oak_log', 'mangrove_log', 'cherry_log'];
+      let logCollected = false;
+      let collectedLogType = null;
+      
+      for (const logType of logTypes) {
+        logCollected = await this.collectMaterialRecursive(logType, logNeeded, username, processingMaterials);
+        if (logCollected) {
+          collectedLogType = logType;
+          break;
+        }
+      }
+      
       if (!logCollected) {
         return false;
       }
 
-      // 木の板を作成
-      const logItem = this.bot.inventory.items().find(item => item.name.includes('log'));
+      // 木の板を作成（収集した木の種類に応じて）
+      const logItem = this.bot.inventory.items().find(item => {
+        return item.name.includes('log');
+      });
       if (logItem) {
-        const planksRecipe = this.bot.recipesFor(this.bot.mcData.itemsByName.oak_planks.id, null, 4)[0];
+        // 木の種類に応じた木の板のレシピを取得
+        const planksItemName = collectedLogType.replace('_log', '_planks');
+        const planksItem = this.bot.mcData.itemsByName[planksItemName] || this.bot.mcData.itemsByName.oak_planks;
+        const planksRecipe = this.bot.recipesFor(planksItem.id, null, 4)[0];
         if (planksRecipe) {
           const craftCount = Math.ceil(needed / 4);
           for (let i = 0; i < craftCount; i++) {
@@ -355,41 +372,57 @@ class InventoryManager {
     const foundBlocks = [];
     const botPos = this.bot.entity.position;
     const searchRadius = 32;
-    const searchSteps = 4; // 4方向に移動して検索
+    const searchSteps = 8; // 8方向に移動して検索（より積極的に）
 
-    // 4方向（北、東、南、西）に移動しながら検索
+    // 8方向（北、北東、東、南東、南、南西、西、北西）に移動しながら検索
     const directions = [
-      { x: 0, z: -1 }, // 北
-      { x: 1, z: 0 },  // 東
-      { x: 0, z: 1 },  // 南
-      { x: -1, z: 0 }  // 西
+      { x: 0, z: -1 },   // 北
+      { x: 1, z: -1 },   // 北東
+      { x: 1, z: 0 },    // 東
+      { x: 1, z: 1 },    // 南東
+      { x: 0, z: 1 },    // 南
+      { x: -1, z: 1 },   // 南西
+      { x: -1, z: 0 },   // 西
+      { x: -1, z: -1 }   // 北西
     ];
 
-    for (let i = 0; i < searchSteps && foundBlocks.length < maxCount; i++) {
-      const dir = directions[i % directions.length];
-      const searchPos = {
-        x: Math.floor(botPos.x + dir.x * searchRadius * 0.5),
-        y: Math.floor(botPos.y),
-        z: Math.floor(botPos.z + dir.z * searchRadius * 0.5)
-      };
+    // より広範囲を探すため、複数の距離で検索
+    const searchDistances = [searchRadius * 0.5, searchRadius, searchRadius * 1.5];
 
-      log(`位置 (${searchPos.x}, ${searchPos.y}, ${searchPos.z}) 付近を検索中...`);
+    for (const distance of searchDistances) {
+      for (let i = 0; i < searchSteps && foundBlocks.length < maxCount; i++) {
+        const dir = directions[i % directions.length];
+        const searchPos = {
+          x: Math.floor(botPos.x + dir.x * distance),
+          y: Math.floor(botPos.y),
+          z: Math.floor(botPos.z + dir.z * distance)
+        };
 
-      // 検索位置に移動
-      const goal = new GoalBlock(searchPos.x, searchPos.y, searchPos.z);
-      this.bot.pathfinder.setGoal(goal);
-      
-      // 移動完了を待つ（最大10秒）
-      await this.waitForGoal(10000);
+        log(`位置 (${searchPos.x}, ${searchPos.y}, ${searchPos.z}) 付近を検索中...（距離: ${distance.toFixed(1)}）`);
 
-      // 現在位置から検索（方向性のある検索）
-      const blocks = this.blockFinder.findBlocks(blockTypes, maxDistance, maxCount - foundBlocks.length, {
-        direction: 'forward',
-        forwardAngle: 60
-      });
+        // 検索位置に移動
+        const goal = new GoalBlock(searchPos.x, searchPos.y, searchPos.z);
+        this.bot.pathfinder.setGoal(goal);
+        
+        // 移動完了を待つ（最大15秒、より長く待つ）
+        const reached = await this.waitForGoal(15000);
+        if (!reached) {
+          log(`位置 (${searchPos.x}, ${searchPos.y}, ${searchPos.z}) への移動がタイムアウトしましたが、検索を続行します`);
+        }
 
-      foundBlocks.push(...blocks);
-      log(`${blocks.length}個のブロックを見つけました（合計: ${foundBlocks.length}個）`);
+        // 現在位置から検索（方向性のある検索、より広い角度）
+        const blocks = this.blockFinder.findBlocks(blockTypes, maxDistance, maxCount - foundBlocks.length, {
+          direction: 'forward',
+          forwardAngle: 90 // 60度から90度に拡大
+        });
+
+        foundBlocks.push(...blocks);
+        log(`${blocks.length}個のブロックを見つけました（合計: ${foundBlocks.length}個）`);
+
+        if (foundBlocks.length >= maxCount) {
+          break;
+        }
+      }
 
       if (foundBlocks.length >= maxCount) {
         break;
