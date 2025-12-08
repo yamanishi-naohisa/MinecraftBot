@@ -18,73 +18,6 @@ class CommandHandler {
     this.fileWatcher = null;
   }
 
-  /**
-   * コマンドライン入力モードを開始
-   */
-  startCommandLineMode() {
-    this.rl = readline.createInterface({
-      input: process.stdin,
-      output: process.stdout,
-      prompt: 'bot> '
-    });
-
-    this.rl.on('line', async (line) => {
-      const command = line.trim();
-      if (command === 'exit' || command === 'quit') {
-        this.logger?.info('コマンドライン入力を終了します');
-        this.rl.close();
-        return;
-      }
-
-      if (command) {
-        await this.processCommand(command, 'console');
-      }
-      this.rl.prompt();
-    });
-
-    this.rl.on('close', () => {
-      this.logger?.info('コマンドライン入力が閉じられました');
-    });
-
-    this.logger?.info('コマンドライン入力モードを開始しました');
-    this.logger?.info('指示を入力してください（exit で終了）');
-    this.rl.prompt();
-  }
-
-  /**
-   * ファイル監視モードを開始
-   */
-  startFileWatchMode() {
-    // コマンドファイルが存在しない場合は作成
-    if (!fs.existsSync(this.fileWatchPath)) {
-      fs.writeFileSync(this.fileWatchPath, '', 'utf8');
-      this.logger?.info(`コマンドファイルを作成しました: ${this.fileWatchPath}`);
-    }
-
-    // ファイルを監視
-    this.fileWatcher = fs.watchFile(this.fileWatchPath, { interval: 1000 }, async (curr, prev) => {
-      if (curr.mtime > prev.mtime) {
-        // ファイルが更新された
-        try {
-          const content = fs.readFileSync(this.fileWatchPath, 'utf8');
-          const lines = content.trim().split('\n').filter(line => line.trim());
-          
-          if (lines.length > 0) {
-            const lastLine = lines[lines.length - 1];
-            await this.processCommand(lastLine, 'file');
-            
-            // ファイルをクリア（処理済みのコマンドを削除）
-            fs.writeFileSync(this.fileWatchPath, '', 'utf8');
-          }
-        } catch (error) {
-          this.logger?.error(`ファイル読み込みエラー: ${error.message}`);
-        }
-      }
-    });
-
-    this.logger?.info(`ファイル監視モードを開始しました: ${this.fileWatchPath}`);
-    this.logger?.info('このファイルに指示を書き込むと、botが実行します');
-  }
 
   /**
    * HTTPサーバーモードを開始
@@ -193,16 +126,7 @@ class CommandHandler {
    * コマンドハンドラを停止
    */
   stop() {
-    if (this.rl) {
-      this.rl.close();
-      this.rl = null;
-    }
-
-    if (this.fileWatcher) {
-      fs.unwatchFile(this.fileWatchPath);
-      this.fileWatcher = null;
-    }
-
+    // HTTPサーバーは自動的に停止されるため、特に処理は不要
     this.logger?.info('コマンドハンドラを停止しました');
   }
 }
