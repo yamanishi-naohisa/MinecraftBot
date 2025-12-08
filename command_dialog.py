@@ -147,6 +147,10 @@ class CommandDialog:
     
     def setup_ui(self):
         """UIをセットアップ"""
+        # スタイル（大きめボタン）
+        style = ttk.Style()
+        style.configure('Large.TButton', font=('Arial', 11), padding=(10, 6))
+
         # メインフレーム
         main_frame = ttk.Frame(self.root, padding="10")
         main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
@@ -154,8 +158,10 @@ class CommandDialog:
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
         main_frame.columnconfigure(0, weight=1)
-        main_frame.rowconfigure(2, weight=3)  # ログエリアを3/4に
-        main_frame.rowconfigure(1, weight=1)  # 活動状況エリアを1/4に
+        # 上: ボタン行 (row=1), 中: 活動状況 (row=2), 下: ログ (row=3)
+        main_frame.rowconfigure(1, weight=0)
+        main_frame.rowconfigure(2, weight=1)   # 活動状況
+        main_frame.rowconfigure(3, weight=6)   # ログ: 全体の約3/4を確保
         
         # タイトル
         title_label = ttk.Label(main_frame, text='Minecraft Bot コントロールパネル', 
@@ -165,30 +171,32 @@ class CommandDialog:
         # 上部: ボタン類を1行にまとめる
         button_frame = ttk.Frame(main_frame)
         button_frame.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
-        button_frame.columnconfigure(1, weight=1)
+        for i in range(10):
+            button_frame.columnconfigure(i, weight=0)
+        button_frame.columnconfigure(5, weight=1)  # コマンド入力を広げる
         
         # Bot起動/停止ボタン
         self.bot_start_button = ttk.Button(button_frame, text='Bot起動', 
-                                          command=self.start_bot, state=tk.NORMAL)
-        self.bot_start_button.grid(row=0, column=0, padx=(0, 5))
+                                          command=self.start_bot, state=tk.NORMAL, style='Large.TButton')
+        self.bot_start_button.grid(row=0, column=0, padx=(0, 10), ipady=4)
         
         self.bot_stop_button = ttk.Button(button_frame, text='Bot停止', 
-                                         command=self.stop_bot, state=tk.DISABLED)
-        self.bot_stop_button.grid(row=0, column=1, padx=(0, 5))
+                                         command=self.stop_bot, state=tk.DISABLED, style='Large.TButton')
+        self.bot_stop_button.grid(row=0, column=1, padx=(0, 10), ipady=4)
         
         self.bot_status_label = ttk.Label(button_frame, text='状態: 未起動', foreground='gray')
-        self.bot_status_label.grid(row=0, column=2, padx=(0, 20))
+        self.bot_status_label.grid(row=0, column=2, padx=(0, 10))
         
         # サーバー状態表示
         self.server_status_label = ttk.Label(button_frame, text='サーバー: 確認中...', foreground='blue')
-        self.server_status_label.grid(row=0, column=3, padx=(0, 20))
+        self.server_status_label.grid(row=0, column=3, padx=(0, 10))
         
         # コマンド入力（ComboBox形式）
-        ttk.Label(button_frame, text='コマンド:').grid(row=0, column=4, padx=(0, 5))
+        ttk.Label(button_frame, text='コマンド:').grid(row=0, column=4, padx=(0, 10))
         
         self.command_combo = ttk.Combobox(button_frame, font=('Consolas', 10), 
                                           state='normal', width=30)
-        self.command_combo.grid(row=0, column=5, padx=(0, 5))
+        self.command_combo.grid(row=0, column=5, padx=(0, 10), sticky=(tk.W, tk.E))
         
         # Enterキーで送信
         self.command_combo.bind('<Return>', lambda e: self.send_command())
@@ -199,17 +207,17 @@ class CommandDialog:
             except:
                 pass
         
-        send_button = ttk.Button(button_frame, text='送信', command=self.send_command)
-        send_button.grid(row=0, column=6, padx=(0, 5))
+        send_button = ttk.Button(button_frame, text='送信', command=self.send_command, style='Large.TButton')
+        send_button.grid(row=0, column=6, padx=(0, 10))
         
         # 履歴クリアボタン
         clear_button = ttk.Button(button_frame, text='履歴クリア', command=self.clear_history)
-        clear_button.grid(row=0, column=7, padx=(0, 5))
+        clear_button.grid(row=0, column=7, padx=(0, 10))
         
         # ログファイルを開くボタン
         view_log_button = ttk.Button(button_frame, text='ログファイルを開く', 
                                     command=self.open_log_file)
-        view_log_button.grid(row=0, column=8, padx=(0, 5))
+        view_log_button.grid(row=0, column=8, padx=(0, 10))
         
         # 接続ステータス
         self.status_label = ttk.Label(button_frame, text='接続中...', foreground='blue')
@@ -220,9 +228,11 @@ class CommandDialog:
         activity_frame.grid(row=2, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(0, 10))
         activity_frame.columnconfigure(0, weight=1)
         
-        self.activity_text = scrolledtext.ScrolledText(activity_frame, height=4, font=('Consolas', 10))
+        self.activity_text = scrolledtext.ScrolledText(activity_frame, height=5, font=('Consolas', 10))
         self.activity_text.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         self.activity_text.config(state=tk.DISABLED)
+        # 初期表示
+        self.update_activity_display(None)
         
         # ログ表示エリア（全幅、3/4のサイズ）
         log_display_frame = ttk.LabelFrame(main_frame, text='Botログ（すべての状況）', padding="10")
@@ -230,7 +240,7 @@ class CommandDialog:
         log_display_frame.columnconfigure(0, weight=1)
         log_display_frame.rowconfigure(0, weight=1)
         
-        self.log_text = scrolledtext.ScrolledText(log_display_frame, height=20, font=('Consolas', 9))
+        self.log_text = scrolledtext.ScrolledText(log_display_frame, height=28, font=('Consolas', 9))
         self.log_text.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
         self.log_text.config(state=tk.DISABLED)
         
@@ -671,7 +681,7 @@ class CommandDialog:
             else:
                 self.activity_text.insert(tk.END, '現在の活動: アイドル状態（待機中）\n')
         else:
-            self.activity_text.insert(tk.END, '現在の活動: 情報取得中...\n')
+            self.activity_text.insert(tk.END, '現在の活動: アイドルまたは取得中...\n')
         
         self.activity_text.config(state=tk.DISABLED)
     
