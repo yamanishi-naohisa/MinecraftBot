@@ -445,12 +445,17 @@ class CommandDialog:
                 self.log_message('Botを停止中...')
                 
                 if platform.system() == 'Windows':
-                    # GUI経由で起動したプロセスツリーを終了
+                    # プロジェクト配下のindex.jsを実行しているnode.exeのみ終了
+                    ps_kill = (
+                        "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
+                        f"Where-Object {{ $_.CommandLine -like '*{self.project_dir.replace('\\\\', '\\\\\\\\')}*index.js*' }} | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
+                    )
+                    subprocess.run(['powershell', '-Command', ps_kill], capture_output=True, text=True, timeout=3)
+                    # GUI経由で起動したプロセスツリーが残っている場合にも対処
                     if self.bot_process:
                         subprocess.run(['taskkill', '/F', '/T', '/PID', str(self.bot_process.pid)], 
                                      capture_output=True)
-                    # 念のため node.exe 全体も終了（残存プロセス対策）
-                    subprocess.run(['taskkill', '/F', '/IM', 'node.exe'], capture_output=True)
                 else:
                     if self.bot_process:
                         self.bot_process.terminate()
@@ -458,8 +463,8 @@ class CommandDialog:
                             self.bot_process.wait(timeout=5)
                         except subprocess.TimeoutExpired:
                             self.bot_process.kill()
-                    # 念のため pkill でも終了
-                    subprocess.run(['pkill', '-f', 'node.*index.js'], capture_output=True)
+                    # プロジェクト配下のindex.jsに限定して終了
+                    subprocess.run(['pkill', '-f', f'node.*{self.project_dir}.*index.js'], capture_output=True)
                 
                 self.bot_process = None
                 self.bot_start_button.config(state=tk.NORMAL)
@@ -603,14 +608,7 @@ class CommandDialog:
         """プロセスの状態を確認（非同期）"""
         def check_in_thread():
             try:
-                if platform.system() == 'Windows':
-                    result = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq node.exe'], 
-                                          capture_output=True, text=True, timeout=1)
-                    node_running = 'node.exe' in result.stdout
-                else:
-                    result = subprocess.run(['pgrep', '-f', 'node.*index.js'], 
-                                          capture_output=True, timeout=1)
-                    node_running = result.returncode == 0
+                node_running = self.is_bot_running()
                 
                 current_status = self.bot_status_label.cget('text')
                 if node_running:
@@ -631,6 +629,40 @@ class CommandDialog:
             self.root.after(5000, lambda: threading.Thread(target=check_in_thread, daemon=True).start())
         
         threading.Thread(target=check_in_thread, daemon=True).start()
+
+    def is_bot_running(self) -> bool:
+        """index.jsを実行しているBotプロセスがあるかを判定"""
+        try:
+            if platform.system() == 'Windows':
+                # PowerShellでcommandlineにプロジェクトパスとindex.jsが含まれるnode.exeを抽出
+                ps_cmd = (
+                    "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
+                    f"Where-Object {{ $_.CommandLine -like '*{self.project_dir.replace('\\\\', '\\\\\\\\')}*index.js*' }} | "
+                    "Select-Object ProcessId | ConvertTo-Json"
+                )
+                result = subprocess.run(
+                    ['powershell', '-Command', ps_cmd],
+                    capture_output=True, text=True, timeout=2
+                )
+                stdout = result.stdout.strip()
+                if not stdout:
+                    return False
+                try:
+                    data = json.loads(stdout)
+                    if isinstance(data, list):
+                        return len(data) > 0
+                    return bool(data)
+                except Exception:
+                    return False
+            else:
+                # Unix系: pgrepでコマンドラインにプロジェクトパスとindex.jsを含むものを検出
+                result = subprocess.run(
+                    ['pgrep', '-f', f'node.*{self.project_dir}.*index.js'],
+                    capture_output=True, timeout=2
+                )
+                return result.returncode == 0
+        except Exception:
+            return False
     
     def check_activity(self):
         """Botの現在の活動状況を確認"""
